@@ -1,0 +1,96 @@
+{
+    "experiment": "Free Delivery vs Control",
+    "assigned_users": 42000,
+    "group_sizes": {
+        "free_delivery": 21098,
+        "control": 20902
+    },
+    "randomization": {
+        "city_balance_chi_square_p_value": 0.4924894781041237
+    },
+    "group_results": [
+        {
+            "experiment_group": "control",
+            "assigned_users": 20902,
+            "converting_users": 4426,
+            "total_night_orders": 13589.0,
+            "total_gmv": 6448561.05,
+            "total_discount": 149115.64,
+            "total_delivery_fees": 339725.0,
+            "total_contribution": 803518.2908,
+            "conversion_rate_pct": 21.17500717634676,
+            "orders_per_assigned_user": 0.6501291742416994,
+            "orders_per_converting_user": 3.070266606416629,
+            "aov": 474.54272205460296,
+            "gmv_per_assigned_user": 308.5140680317673,
+            "cm_per_assigned_user": 38.44217255764998
+        },
+        {
+            "experiment_group": "free_delivery",
+            "assigned_users": 21098,
+            "converting_users": 4542,
+            "total_night_orders": 15754.0,
+            "total_gmv": 7491593.21,
+            "total_discount": 168963.3,
+            "total_delivery_fees": 0.0,
+            "total_contribution": 542388.658,
+            "conversion_rate_pct": 21.528106929566786,
+            "orders_per_assigned_user": 0.74670584889563,
+            "orders_per_converting_user": 3.468516072214883,
+            "aov": 475.5359407134696,
+            "gmv_per_assigned_user": 355.08546829083326,
+            "cm_per_assigned_user": 25.708060384870606
+        }
+    ],
+    "treatment_lift_pct": {
+        "conversion_rate_lift_pct": 1.6675307369645207,
+        "orders_per_user_lift_pct": 14.85499781894516,
+        "aov_lift_pct": 0.20930015627809795,
+        "gmv_per_user_lift_pct": 15.095389508873408,
+        "contribution_per_user_lift_pct": -33.12537072061316
+    },
+    "conversion_statistical_test": {
+        "z_statistic": 0.8829200723548178,
+        "p_value": 0.3772794577213896,
+        "confidence_intervals_pct": {
+            "free_delivery": [
+                20.979,
+                22.088
+            ],
+            "control": [
+                20.626,
+                21.734
+            ]
+        }
+    },
+    "customer_level_statistical_tests": {
+        "night_orders": {
+            "t_statistic": 6.391413745619907,
+            "p_value": 1.6609750493178342e-10
+        },
+        "night_gmv": {
+            "t_statistic": 6.277555672071291,
+            "p_value": 3.4732845146968095e-10
+        },
+        "night_contribution": {
+            "t_statistic": -15.475877880849989,
+            "p_value": 7.309177029119744e-54
+        }
+    },
+    "delivery_fee_check": [
+        {
+            "experiment_group": "control",
+            "assigned_users": 20902,
+            "total_delivery_fees": 339725.0,
+            "total_orders": 13589.0,
+            "delivery_fee_per_order": 25.0
+        },
+        {
+            "experiment_group": "free_delivery",
+            "assigned_users": 21098,
+            "total_delivery_fees": 0.0,
+            "total_orders": 15754.0,
+            "delivery_fee_per_order": 0.0
+        }
+    ]
+}

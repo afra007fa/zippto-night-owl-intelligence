@@ -1,681 +1,677 @@
-import json
 from pathlib import Path
-
+import json
 import pandas as pd
+import numpy as np
 
-
-# ============================================================
-# PROJECT PATHS
-# ============================================================
+# ==========================================================
+# 1. CONFIGURATION
+# ==========================================================
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-PROCESSED_DIR = BASE_DIR / "data" / "processed"
 RAW_DIR = BASE_DIR / "data" / "raw"
+PROCESSED_DIR = BASE_DIR / "data" / "processed"
 REPORT_DIR = BASE_DIR / "reports"
 
-REPORT_DIR.mkdir(parents=True, exist_ok=True)
+LAUNCH_DATE = pd.Timestamp("2026-09-28").date()
+ANALYSIS_END_DATE = pd.Timestamp("2026-11-23").date()
 
+# ==========================================================
+# 2. LOAD DATA
+# ==========================================================
 
-# ============================================================
-# LOAD DATA
-# ============================================================
+orders = pd.read_csv(
+    PROCESSED_DIR / "cleaned_delivered_orders.csv"
+)
 
-def load_data():
+refunds = pd.read_csv(
+    PROCESSED_DIR / "cleaned_refunds.csv"
+)
 
-    orders = pd.read_csv(
-        PROCESSED_DIR / "cleaned_delivered_orders.csv",
-        parse_dates=["created_at_ist"]
+stores = pd.read_csv(
+    PROCESSED_DIR / "cleaned_stores.csv"
+)
+
+rider_costs = pd.read_csv(
+    RAW_DIR / "cost_rider_by_hour.csv"
+)
+
+with open(RAW_DIR / "cost_sheet.json", "r") as f:
+    cost_sheet = json.load(f)
+
+with open(
+    PROCESSED_DIR / "data_quality_report.json", "r"
+) as f:
+    quality = json.load(f)
+
+GROSS_MARGIN = float(cost_sheet["gross_margin_on_goods"])
+PACKAGING_COST = float(cost_sheet["packaging_cost_per_order"])
+STORE_NIGHT_COST = float(
+    cost_sheet["night_store_cost_per_store_per_night_inr"]
+)
+
+# ==========================================================
+# 3. DATA PREPARATION
+# ==========================================================
+
+for df in [orders, refunds]:
+
+    df["order_date_ist"] = pd.to_datetime(
+        df["order_date_ist"]
+    ).dt.date
+
+    df["order_hour_ist"] = pd.to_numeric(
+        df["order_hour_ist"]
+    ).astype(int)
+
+    for col in ["gmv", "discount", "delivery_fee"]:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+
+orders["daypart"] = np.where(
+    orders["order_hour_ist"].between(0, 3),
+    "Night",
+    "Day"
+)
+
+launch_orders = orders[
+    orders["order_date_ist"] >= LAUNCH_DATE
+].copy()
+
+launch_refunds = refunds[
+    refunds["order_date_ist"] >= LAUNCH_DATE
+].copy()
+
+# ==========================================================
+# 4. RIDER COST
+# ==========================================================
+
+hour_column = next(
+    col for col in rider_costs.columns
+    if "hour" in col.lower()
+)
+
+cost_column = next(
+    col for col in rider_costs.columns
+    if "cost" in col.lower()
+)
+
+rider_costs[hour_column] = pd.to_numeric(
+    rider_costs[hour_column]
+)
+
+rider_costs[cost_column] = pd.to_numeric(
+    rider_costs[cost_column]
+)
+
+rider_cost_map = dict(
+    zip(
+        rider_costs[hour_column],
+        rider_costs[cost_column]
     )
+)
 
-    refunds = pd.read_csv(
-        PROCESSED_DIR / "cleaned_refunds.csv",
-        parse_dates=["created_at_ist"]
+launch_orders["rider_cost"] = (
+    launch_orders["order_hour_ist"].map(rider_cost_map)
+)
+
+if launch_orders["rider_cost"].isna().any():
+    raise ValueError("Rider cost missing for some orders.")
+
+# ==========================================================
+# 5. REFUND ATTRIBUTION
+# ==========================================================
+
+refund_summary = (
+    launch_refunds.groupby("original_order_id")["gmv"]
+    .sum()
+)
+
+launch_orders["refund_gmv"] = (
+    launch_orders["order_id"]
+    .map(refund_summary)
+    .fillna(0)
+)
+
+# ==========================================================
+# 6. REVENUE AND VARIABLE CONTRIBUTION
+# ==========================================================
+
+launch_orders["gross_revenue"] = (
+    (launch_orders["gmv"] - launch_orders["discount"])
+    * GROSS_MARGIN
+    + launch_orders["delivery_fee"]
+)
+
+launch_orders["refund_impact"] = (
+    launch_orders["refund_gmv"] * GROSS_MARGIN
+)
+
+launch_orders["variable_cost"] = (
+    launch_orders["rider_cost"] + PACKAGING_COST
+)
+
+launch_orders["contribution_before_store_cost"] = (
+    launch_orders["gross_revenue"]
+    + launch_orders["refund_impact"]
+    - launch_orders["variable_cost"]
+)
+
+# ==========================================================
+# 7. STORE-NIGHT COST AUDIT
+# ==========================================================
+
+stores["night_enabled"] = (
+    stores["night_enabled"]
+    .astype(str)
+    .str.strip()
+    .str.lower()
+    .isin(["true", "1", "yes"])
+)
+
+night_stores = stores[
+    stores["night_enabled"]
+][["store_id", "city"]].drop_duplicates()
+
+dates = pd.date_range(
+    LAUNCH_DATE,
+    ANALYSIS_END_DATE,
+    freq="D"
+).date
+
+store_nights = pd.MultiIndex.from_product(
+    [
+        night_stores["store_id"],
+        dates
+    ],
+    names=["store_id", "order_date_ist"]
+).to_frame(index=False)
+
+store_nights = store_nights.merge(
+    night_stores,
+    on="store_id",
+    how="left"
+)
+
+night_orders = launch_orders[
+    launch_orders["daypart"] == "Night"
+].copy()
+
+night_counts = (
+    night_orders.groupby(
+        ["store_id", "order_date_ist"]
     )
+    .size()
+    .reset_index(name="night_order_count")
+)
 
-    stores = pd.read_csv(
-        PROCESSED_DIR / "cleaned_stores.csv"
-    )
+store_nights = store_nights.merge(
+    night_counts,
+    on=["store_id", "order_date_ist"],
+    how="left"
+)
 
-    riders = pd.read_csv(
-        PROCESSED_DIR / "cleaned_riders.csv"
-    )
+store_nights["night_order_count"] = (
+    store_nights["night_order_count"]
+    .fillna(0)
+    .astype(int)
+)
 
-    with open(RAW_DIR / "cost_sheet.json", "r") as file:
-        cost_sheet = json.load(file)
+store_nights["fixed_store_cost"] = STORE_NIGHT_COST
 
-    rider_costs = pd.read_csv(
-        RAW_DIR / "cost_rider_by_hour.csv"
-    )
+store_nights["allocated_cost_per_order"] = np.where(
+    store_nights["night_order_count"] > 0,
+    STORE_NIGHT_COST / store_nights["night_order_count"],
+    0
+)
 
-    return orders, refunds, stores, riders, cost_sheet, rider_costs
+store_nights["unallocated_zero_order_cost"] = np.where(
+    store_nights["night_order_count"] == 0,
+    STORE_NIGHT_COST,
+    0
+)
 
+total_store_cost = store_nights["fixed_store_cost"].sum()
 
-# ============================================================
-# FINANCIAL CONFIGURATION
-# ============================================================
+# Validation
+assert len(night_stores) == 16, (
+    f"Expected 16 night stores, found {len(night_stores)}"
+)
 
-def calculate_financial_metrics(
-    orders,
-    refunds,
-    stores,
-    cost_sheet,
-    rider_costs
-):
+assert len(dates) == 57, (
+    f"Expected 57 nights, found {len(dates)}"
+)
 
-    gross_margin = cost_sheet["gross_margin_on_goods"]
-    packaging_cost = cost_sheet["packaging_cost_per_order"]
-    night_store_cost = cost_sheet[
-        "night_store_cost_per_store_per_night_inr"
-    ]
+assert len(store_nights) == 912, (
+    f"Expected 912 store-nights, found {len(store_nights)}"
+)
 
-    # --------------------------------------------------------
-    # Filter post-launch orders
-    # --------------------------------------------------------
+assert total_store_cost == 2097600, (
+    f"Expected ₹2,097,600, found ₹{total_store_cost}"
+)
 
-    launch_orders = orders.loc[
-        orders["since_launch"].astype(str).str.lower().isin(
-            ["true", "1"]
-        )
-    ].copy()
+# ==========================================================
+# 8. ALLOCATE STORE COST TO NIGHT ORDERS
+# ==========================================================
 
-    launch_refunds = refunds.loc[
-        refunds["since_launch"].astype(str).str.lower().isin(
-            ["true", "1"]
-        )
-    ].copy()
-
-    # --------------------------------------------------------
-    # Add rider cost by order hour
-    # --------------------------------------------------------
-
-    rider_costs = rider_costs.rename(
-        columns={
-            "hour": "order_hour_ist",
-            "rider_cost_per_order_inr": "rider_cost"
-        }
-    )
-
-    if "rider_cost" not in rider_costs.columns:
-        cost_column = [
-            col for col in rider_costs.columns
-            if col != "order_hour_ist"
-        ][0]
-
-        rider_costs = rider_costs.rename(
-            columns={cost_column: "rider_cost"}
-        )
-
-    launch_orders = launch_orders.merge(
-        rider_costs[["order_hour_ist", "rider_cost"]],
-        on="order_hour_ist",
-        how="left",
-        validate="many_to_one"
-    )
-
-    if launch_orders["rider_cost"].isna().any():
-        raise ValueError("Missing rider costs for some order hours.")
-
-    # --------------------------------------------------------
-    # Calculate order-level net revenue and variable costs
-    # --------------------------------------------------------
-
-    launch_orders["net_revenue"] = (
-        gross_margin
-        * (launch_orders["gmv"] - launch_orders["discount"])
-        + launch_orders["delivery_fee"]
-    )
-
-    launch_orders["packaging_cost"] = packaging_cost
-
-    launch_orders["variable_cost"] = (
-        launch_orders["rider_cost"]
-        + launch_orders["packaging_cost"]
-    )
-
-    launch_orders["contribution_before_store_cost"] = (
-        launch_orders["net_revenue"]
-        - launch_orders["variable_cost"]
-    )
-
-    # --------------------------------------------------------
-    # Calculate gross GMV and refund GMV by original city,
-    # daypart and hour
-    # --------------------------------------------------------
-
-    launch_orders["refund_gmv"] = 0.0
-
-    refund_summary = (
-        launch_refunds.groupby(
-            ["original_order_id"],
-            as_index=False
-        )
-        .agg(refund_gmv=("gmv", "sum"))
-    )
-
-    launch_orders = launch_orders.merge(
-        refund_summary,
-        left_on="order_id",
-        right_on="original_order_id",
-        how="left",
-        validate="one_to_one"
-    )
-
-    launch_orders["refund_gmv"] = (
-        launch_orders["refund_gmv_y"].fillna(0)
-        if "refund_gmv_y" in launch_orders.columns
-        else launch_orders["refund_gmv"]
-    )
-
-    # --------------------------------------------------------
-    # Store-night fixed costs
-    # Include every night-enabled store, even with zero orders.
-    # --------------------------------------------------------
-
-    night_stores = stores.loc[
-        stores["night_enabled"].astype(str).str.lower().isin(
-            ["true", "1", "yes"]
-        )
-    ].copy()
-
-    night_orders = launch_orders.loc[
-        launch_orders["daypart"].eq("Night")
-    ].copy()
-
-    launch_dates = sorted(
-        pd.to_datetime(
-            launch_orders.loc[
-                launch_orders["since_launch"].astype(str).str.lower().isin(
-                    ["true", "1"]
-                ),
-                "order_date_ist"
-            ]
-        ).dt.date.unique()
-    )
-
-    # Use the full launch-to-analysis-end calendar,
-    # not only dates with orders.
-    first_launch_date = pd.Timestamp("2026-09-28").date()
-
-    last_analysis_date = pd.to_datetime(
-        launch_orders["order_date_ist"]
-    ).dt.date.max()
-
-    all_launch_dates = pd.date_range(
-        start=first_launch_date,
-        end=last_analysis_date,
-        freq="D"
-    ).date
-
-    store_nights = pd.MultiIndex.from_product(
+night_orders = night_orders.merge(
+    store_nights[
         [
-            night_stores["store_id"].unique(),
-            all_launch_dates
-        ],
-        names=["store_id", "order_date_ist"]
-    ).to_frame(index=False)
-
-    store_nights["store_night_cost"] = night_store_cost
-
-    # Allocate fixed cost to each store-night's orders.
-    night_order_counts = (
-        night_orders.groupby(
-            ["store_id", "order_date_ist"],
-            as_index=False
-        )
-        .size()
-        .rename(columns={"size": "night_order_count"})
-    )
-
-    store_nights = store_nights.merge(
-        night_order_counts,
-        on=["store_id", "order_date_ist"],
-        how="left"
-    )
-
-    store_nights["night_order_count"] = (
-        store_nights["night_order_count"].fillna(0)
-    )
-
-    store_nights["allocated_store_cost_per_order"] = (
-        store_nights["store_night_cost"]
-        / store_nights["night_order_count"].replace(0, pd.NA)
-    )
-
-    night_orders = night_orders.merge(
-        store_nights[
-            [
-                "store_id",
-                "order_date_ist",
-                "allocated_store_cost_per_order"
-            ]
-        ],
-        on=["store_id", "order_date_ist"],
-        how="left",
-        validate="many_to_one"
-    )
-
-    night_orders["allocated_store_cost_per_order"] = (
-        night_orders["allocated_store_cost_per_order"].fillna(0)
-    )
-
-    # --------------------------------------------------------
-    # Build contribution margin table
-    # --------------------------------------------------------
-
-    launch_orders["allocated_store_cost_per_order"] = 0.0
-
-    launch_orders = launch_orders.merge(
-        night_orders[
-            [
-                "order_id",
-                "allocated_store_cost_per_order"
-            ]
-        ],
-        on="order_id",
-        how="left",
-        suffixes=("", "_night")
-    )
-
-    launch_orders["allocated_store_cost_per_order"] = (
-        launch_orders["allocated_store_cost_per_order_night"].fillna(0)
-        if "allocated_store_cost_per_order_night" in launch_orders.columns
-        else launch_orders["allocated_store_cost_per_order"].fillna(0)
-    )
-
-    # Refunds reduce net revenue.
-    launch_orders["refund_revenue_impact"] = (
-        launch_orders["refund_gmv"] * gross_margin
-    )
-
-    launch_orders["contribution_margin"] = (
-        launch_orders["contribution_before_store_cost"]
-        - launch_orders["allocated_store_cost_per_order"]
-        + launch_orders["refund_revenue_impact"]
-    )
-
-    # --------------------------------------------------------
-    # Summarize by daypart
-    # --------------------------------------------------------
-
-    daypart_summary = (
-        launch_orders.groupby("daypart")
-        .agg(
-            orders=("order_id", "nunique"),
-            gross_gmv=("gmv", "sum"),
-            discounts=("discount", "sum"),
-            delivery_fees=("delivery_fee", "sum"),
-            net_revenue=("net_revenue", "sum"),
-            rider_cost=("rider_cost", "sum"),
-            packaging_cost=("packaging_cost", "sum"),
-            allocated_store_cost=(
-                "allocated_store_cost_per_order",
-                "sum"
-            ),
-            refund_gmv=("refund_gmv", "sum"),
-            contribution_margin=("contribution_margin", "sum"),
-        )
-        .reset_index()
-    )
-
-    daypart_summary["aov"] = (
-        daypart_summary["gross_gmv"]
-        / daypart_summary["orders"]
-    )
-
-    daypart_summary["net_gmv"] = (
-        daypart_summary["gross_gmv"]
-        + daypart_summary["refund_gmv"]
-    )
-
-    daypart_summary["contribution_margin_per_order"] = (
-        daypart_summary["contribution_margin"]
-        / daypart_summary["orders"]
-    )
-
-    daypart_summary["contribution_margin_pct"] = (
-        daypart_summary["contribution_margin"]
-        / daypart_summary["net_revenue"]
-        * 100
-    )
-
-    daypart_summary.to_csv(
-        PROCESSED_DIR / "contribution_margin_by_daypart.csv",
-        index=False
-    )
-
-    # --------------------------------------------------------
-    # Contribution margin by city and hour
-    # --------------------------------------------------------
-
-    city_hour_summary = (
-        launch_orders.groupby(
-            ["city", "daypart", "order_hour_ist"]
-        )
-        .agg(
-            orders=("order_id", "nunique"),
-            gross_gmv=("gmv", "sum"),
-            net_revenue=("net_revenue", "sum"),
-            rider_cost=("rider_cost", "sum"),
-            packaging_cost=("packaging_cost", "sum"),
-            store_cost=(
-                "allocated_store_cost_per_order",
-                "sum"
-            ),
-            refunds=("refund_gmv", "sum"),
-            contribution_margin=("contribution_margin", "sum"),
-        )
-        .reset_index()
-    )
-
-    city_hour_summary["contribution_margin_per_order"] = (
-        city_hour_summary["contribution_margin"]
-        / city_hour_summary["orders"]
-    )
-
-    city_hour_summary.to_csv(
-        PROCESSED_DIR / "contribution_margin_by_city_hour.csv",
-        index=False
-    )
-
-    # --------------------------------------------------------
-    # Store-night cost audit
-    # --------------------------------------------------------
-
-    store_nights.to_csv(
-        PROCESSED_DIR / "store_night_cost_audit.csv",
-        index=False
-    )
-
-    return (
-        launch_orders,
-        daypart_summary,
-        city_hour_summary,
-        store_nights
-    )
-
-
-# ============================================================
-# BUSINESS METRICS
-# ============================================================
-
-def calculate_business_metrics(
-    orders,
-    refunds,
-    launch_orders
-):
-
-    # Filter since-launch data
-    launch_orders = launch_orders.copy()
-
-    # Q1: Total delivered orders after cleaning
-    q1_total_delivered = len(orders)
-
-    # Q2: Net GMV by city since launch
-    city_gmv = (
-        launch_orders.groupby("city")
-        .agg(
-            gross_gmv=("gmv", "sum"),
-            orders=("order_id", "nunique")
-        )
-        .reset_index()
-    )
-
-    city_refunds = (
-        refunds.loc[
-            refunds["since_launch"].astype(str).str.lower().isin(
-                ["true", "1"]
-            )
+            "store_id",
+            "order_date_ist",
+            "allocated_cost_per_order"
         ]
-        .groupby("city")["gmv"]
-        .sum()
-        .reset_index(name="refund_gmv")
+    ],
+    on=["store_id", "order_date_ist"],
+    how="left"
+)
+
+if night_orders["allocated_cost_per_order"].isna().any():
+    raise ValueError(
+        "Some night orders could not be matched to store-night costs."
     )
 
-    city_gmv = city_gmv.merge(
-        city_refunds,
-        on="city",
-        how="left"
+allocation_map = night_orders.set_index(
+    "order_id"
+)["allocated_cost_per_order"]
+
+launch_orders["allocated_store_cost"] = (
+    launch_orders["order_id"]
+    .map(allocation_map)
+    .fillna(0)
+)
+
+# ==========================================================
+# 9. Q1: TOTAL DELIVERED ORDERS
+# ==========================================================
+
+q1 = len(orders)
+
+# ==========================================================
+# 10. Q2: NET GMV BY CITY
+# ==========================================================
+
+city_gmv = (
+    launch_orders.groupby("city")
+    .agg(
+        gross_gmv=("gmv", "sum"),
+        orders=("order_id", "count")
     )
+)
 
-    city_gmv["refund_gmv"] = city_gmv["refund_gmv"].fillna(0)
+city_refunds = (
+    launch_refunds.groupby("city")["gmv"]
+    .sum()
+    .rename("refund_gmv")
+)
 
-    city_gmv["net_gmv"] = (
-        city_gmv["gross_gmv"] + city_gmv["refund_gmv"]
+city_gmv = city_gmv.join(city_refunds).fillna(
+    {"refund_gmv": 0}
+)
+
+city_gmv["net_gmv"] = (
+    city_gmv["gross_gmv"] + city_gmv["refund_gmv"]
+)
+
+city_gmv = city_gmv.sort_values(
+    "net_gmv",
+    ascending=False
+)
+
+city_gmv.to_csv(
+    PROCESSED_DIR / "net_gmv_by_city.csv"
+)
+
+# ==========================================================
+# 11. Q3: NIGHT ORDER SHARE
+# ==========================================================
+
+q3 = (
+    (launch_orders["daypart"] == "Night").sum()
+    / len(launch_orders) * 100
+)
+
+# ==========================================================
+# 12. Q4: AOV BY DAYPART
+# ==========================================================
+
+aov = (
+    launch_orders.groupby("daypart")
+    .agg(
+        orders=("order_id", "count"),
+        gross_gmv=("gmv", "sum")
     )
+)
 
-    city_gmv = city_gmv.sort_values(
-        "net_gmv",
-        ascending=False
+aov["aov"] = aov["gross_gmv"] / aov["orders"]
+
+aov.to_csv(
+    PROCESSED_DIR / "aov_by_daypart.csv"
+)
+
+# ==========================================================
+# 13. Q5: ON-TIME DELIVERY
+# ==========================================================
+
+launch_orders["valid_delivery_time"] = (
+    launch_orders["delivered_minutes"].notna()
+    & launch_orders["promised_minutes"].notna()
+)
+
+launch_orders["on_time"] = (
+    launch_orders["delivered_minutes"]
+    <= launch_orders["promised_minutes"]
+)
+
+on_time = (
+    launch_orders.groupby("daypart")
+    .agg(
+        total_orders=("order_id", "count"),
+        valid_orders=("valid_delivery_time", "sum"),
+        missing_orders=(
+            "valid_delivery_time",
+            lambda x: (~x).sum()
+        ),
+        on_time_orders=("on_time", "sum")
     )
+)
 
-    city_gmv.to_csv(
-        PROCESSED_DIR / "net_gmv_by_city.csv",
-        index=False
-    )
+on_time["on_time_pct"] = (
+    on_time["on_time_orders"]
+    / on_time["valid_orders"] * 100
+)
 
-    # Q3: Night order share
-    night_order_share = (
-        launch_orders["daypart"].eq("Night").mean() * 100
-    )
+on_time.to_csv(
+    PROCESSED_DIR / "on_time_by_daypart.csv"
+)
 
-    # Q4: Night/day AOV
-    aov = (
-        launch_orders.groupby("daypart")
-        .agg(
-            orders=("order_id", "nunique"),
-            gross_gmv=("gmv", "sum")
+# ==========================================================
+# 14. Q6: CONTRIBUTION MARGIN BY DAYPART
+# ==========================================================
+
+daypart_cm = (
+    launch_orders.groupby("daypart")
+    .agg(
+        orders=("order_id", "count"),
+        gross_gmv=("gmv", "sum"),
+        discounts=("discount", "sum"),
+        delivery_fees=("delivery_fee", "sum"),
+        refund_gmv=("refund_gmv", "sum"),
+        rider_cost=("rider_cost", "sum"),
+        variable_contribution=(
+            "contribution_before_store_cost", "sum"
         )
-        .reset_index()
     )
+)
 
-    aov["aov"] = aov["gross_gmv"] / aov["orders"]
+daypart_cm["packaging_cost"] = (
+    daypart_cm["orders"] * PACKAGING_COST
+)
 
-    aov.to_csv(
-        PROCESSED_DIR / "aov_by_daypart.csv",
-        index=False
-    )
+daypart_cm["fixed_store_cost"] = 0.0
 
-    # Q5: On-time delivery percentage
-    launch_orders["on_time"] = (
-        launch_orders["delivered_minutes"]
-        <= launch_orders["promised_minutes"]
-    )
+daypart_cm.loc[
+    "Night", "fixed_store_cost"
+] = total_store_cost
 
-    on_time = (
-        launch_orders.groupby("daypart")["on_time"]
-        .mean()
-        .mul(100)
-        .reset_index(name="on_time_percentage")
-    )
+daypart_cm["contribution_margin"] = (
+    daypart_cm["variable_contribution"]
+    - daypart_cm["fixed_store_cost"]
+)
 
-    on_time.to_csv(
-        PROCESSED_DIR / "on_time_by_daypart.csv",
-        index=False
-    )
+daypart_cm["cm_per_order"] = (
+    daypart_cm["contribution_margin"]
+    / daypart_cm["orders"]
+)
 
-    # Q7: City with most negative CM per night order
-    night_city = (
-        launch_orders.loc[
-            launch_orders["daypart"].eq("Night")
-        ]
-        .groupby("city")
-        .agg(
-            orders=("order_id", "nunique"),
-            contribution_margin=("contribution_margin", "sum")
+daypart_cm["cm_pct_of_gmv"] = (
+    daypart_cm["contribution_margin"]
+    / daypart_cm["gross_gmv"] * 100
+)
+
+daypart_cm.to_csv(
+    PROCESSED_DIR / "contribution_margin_by_daypart.csv"
+)
+
+# ==========================================================
+# 15. Q7: NIGHT CONTRIBUTION MARGIN BY CITY
+# ==========================================================
+
+city_store_cost = (
+    store_nights.groupby("city")["fixed_store_cost"]
+    .sum()
+)
+
+night_city = (
+    night_orders.groupby("city")
+    .agg(
+        orders=("order_id", "count"),
+        variable_contribution=(
+            "contribution_before_store_cost", "sum"
         )
-        .reset_index()
     )
+)
 
-    night_city["cm_per_night_order"] = (
-        night_city["contribution_margin"] / night_city["orders"]
+night_city["fixed_store_cost"] = (
+    city_store_cost.reindex(night_city.index).fillna(0)
+)
+
+night_city["contribution_margin"] = (
+    night_city["variable_contribution"]
+    - night_city["fixed_store_cost"]
+)
+
+night_city["cm_per_night_order"] = (
+    night_city["contribution_margin"]
+    / night_city["orders"]
+)
+
+night_city = night_city.sort_values(
+    "cm_per_night_order"
+)
+
+night_city.to_csv(
+    PROCESSED_DIR / "night_cm_by_city.csv"
+)
+
+# ==========================================================
+# 16. CITY AND HOUR CONTRIBUTION ANALYSIS
+# ==========================================================
+
+city_hour = (
+    launch_orders.groupby(["city", "order_hour_ist"])
+    .agg(
+        orders=("order_id", "count"),
+        gross_gmv=("gmv", "sum"),
+        variable_contribution=(
+            "contribution_before_store_cost", "sum"
+        ),
+        allocated_store_cost=("allocated_store_cost", "sum")
     )
+    .reset_index()
+)
 
-    night_city = night_city.sort_values(
-        "cm_per_night_order"
-    )
+city_hour["contribution_margin"] = (
+    city_hour["variable_contribution"]
+    - city_hour["allocated_store_cost"]
+)
 
-    night_city.to_csv(
-        PROCESSED_DIR / "night_cm_by_city.csv",
-        index=False
-    )
+city_hour["cm_per_order"] = (
+    city_hour["contribution_margin"]
+    / city_hour["orders"]
+)
 
-    # Q8: Night repeat rate
-    night_customers = (
-        launch_orders.loc[
-            launch_orders["daypart"].eq("Night")
-        ]
-        .groupby("customer_id")["order_id"]
-        .nunique()
-    )
+city_hour.to_csv(
+    PROCESSED_DIR / "contribution_margin_by_city_hour.csv",
+    index=False
+)
 
-    night_repeat_rate = (
-        night_customers.ge(2).mean() * 100
-        if len(night_customers) > 0
-        else 0
-    )
+# ==========================================================
+# 17. Q8: NIGHT REPEAT RATE
+# ==========================================================
 
-    # Q9: Refund rate by daypart
-    launch_refunds = refunds.loc[
-        refunds["since_launch"].astype(str).str.lower().isin(
-            ["true", "1"]
+customer_night_orders = (
+    night_orders.groupby("customer_id")["order_id"]
+    .count()
+)
+
+customers_with_night_orders = len(customer_night_orders)
+
+repeat_customers = (
+    customer_night_orders >= 2
+).sum()
+
+q8 = (
+    repeat_customers
+    / customers_with_night_orders * 100
+)
+
+# ==========================================================
+# 18. Q9: REFUND RATE BY DAYPART
+# ==========================================================
+
+refund_rates = (
+    launch_orders.groupby("daypart")
+    .agg(gross_gmv=("gmv", "sum"))
+)
+
+refund_by_daypart = (
+    launch_orders.groupby("daypart")["refund_gmv"]
+    .sum()
+)
+
+refund_rates["refunded_gmv"] = (
+    refund_by_daypart.abs()
+)
+
+refund_rates["refund_rate_pct"] = (
+    refund_rates["refunded_gmv"]
+    / refund_rates["gross_gmv"] * 100
+)
+
+refund_rates.to_csv(
+    PROCESSED_DIR / "refund_rate_by_daypart.csv"
+)
+
+# ==========================================================
+# 19. Q10 AND Q11: DATA QUALITY
+# ==========================================================
+
+q10 = quality["duplicate_rows_removed"]
+q11 = quality["utc_stamped_raw_rows"]
+
+# ==========================================================
+# 20. STORE-NIGHT AUDIT OUTPUT
+# ==========================================================
+
+store_nights.to_csv(
+    PROCESSED_DIR / "store_night_cost_audit.csv",
+    index=False
+)
+
+# ==========================================================
+# 21. SAVE SUMMARY
+# ==========================================================
+
+summary = {
+    "Q1_total_delivered_orders": int(q1),
+
+    "Q2_net_gmv_by_city":
+        city_gmv.reset_index().to_dict(orient="records"),
+
+    "Q3_night_order_share_pct":
+        round(float(q3), 2),
+
+    "Q4_aov_by_daypart":
+        aov.reset_index().to_dict(orient="records"),
+
+    "Q5_on_time_by_daypart":
+        on_time.reset_index().to_dict(orient="records"),
+
+    "Q6_contribution_margin_by_daypart":
+        daypart_cm.reset_index().to_dict(orient="records"),
+
+    "Q7_night_cm_by_city":
+        night_city.reset_index().to_dict(orient="records"),
+
+    "Q8_night_repeat_rate_pct":
+        round(float(q8), 2),
+
+    "Q9_refund_rate_by_daypart":
+        refund_rates.reset_index().to_dict(orient="records"),
+
+    "Q10_duplicate_rows_removed": int(q10),
+
+    "Q11_utc_timestamp_rows": int(q11),
+
+    "store_night_audit": {
+        "night_enabled_stores": int(len(night_stores)),
+        "calendar_nights": int(len(dates)),
+        "store_nights": int(len(store_nights)),
+        "total_fixed_cost": float(total_store_cost),
+        "zero_order_store_nights": int(
+            (store_nights["night_order_count"] == 0).sum()
+        ),
+        "unallocated_zero_order_cost": float(
+            store_nights["unallocated_zero_order_cost"].sum()
         )
-    ].copy()
-
-    gross_gmv_by_daypart = (
-        launch_orders.groupby("daypart")["gmv"]
-        .sum()
-    )
-
-    refund_gmv_by_daypart = (
-        launch_refunds.groupby("daypart")["gmv"]
-        .sum()
-    )
-
-    refund_rate = []
-
-    for daypart in ["Night", "Day"]:
-
-        gross = gross_gmv_by_daypart.get(daypart, 0)
-
-        refunded = abs(
-            refund_gmv_by_daypart.get(daypart, 0)
-        )
-
-        refund_rate.append({
-            "daypart": daypart,
-            "gross_gmv": gross,
-            "refunded_gmv": refunded,
-            "refund_rate_pct": (
-                refunded / gross * 100 if gross else 0
-            )
-        })
-
-    refund_rate = pd.DataFrame(refund_rate)
-
-    refund_rate.to_csv(
-        PROCESSED_DIR / "refund_rate_by_daypart.csv",
-        index=False
-    )
-
-    # Q10 and Q11: Data quality values
-    with open(
-        PROCESSED_DIR / "data_quality_report.json",
-        "r",
-        encoding="utf-8"
-    ) as file:
-        quality = json.load(file)
-
-    # Summary of business answers
-    answers = {
-        "Q1_total_delivered_orders": int(q1_total_delivered),
-        "Q3_night_order_share_pct": round(night_order_share, 2),
-        "Q8_night_repeat_rate_pct": round(night_repeat_rate, 2),
-        "Q10_duplicate_rows_removed": quality["duplicate_rows_removed"],
-        "Q11_utc_timestamp_rows": quality["utc_stamped_raw_rows"],
     }
+}
 
-    with open(
-        REPORT_DIR / "business_metrics_summary.json",
-        "w",
-        encoding="utf-8"
-    ) as file:
-        json.dump(answers, file, indent=4)
+with open(
+    REPORT_DIR / "business_metrics_summary.json",
+    "w"
+) as f:
+    json.dump(summary, f, indent=4, default=str)
 
-    print("\nBUSINESS METRICS SUMMARY")
-    print("-" * 50)
+# ==========================================================
+# 22. DISPLAY RESULTS
+# ==========================================================
 
-    for key, value in answers.items():
-        print(f"{key}: {value}")
+print("\n" + "=" * 65)
+print("ZIPTTO NIGHT OWL - BUSINESS METRICS")
+print("=" * 65)
 
-    print("\nNET GMV BY CITY")
-    print(city_gmv.to_string(index=False))
+print("\nQ1: Total delivered orders:", q1)
 
-    print("\nAOV BY DAYPART")
-    print(aov.to_string(index=False))
+print("\nQ2: NET GMV BY CITY")
+print(city_gmv)
 
-    print("\nON-TIME DELIVERY BY DAYPART")
-    print(on_time.to_string(index=False))
+print("\nQ3: Night order share:", round(q3, 2), "%")
 
-    print("\nREFUND RATE BY DAYPART")
-    print(refund_rate.to_string(index=False))
+print("\nQ4: AOV BY DAYPART")
+print(aov)
 
-    print("\nNIGHT CONTRIBUTION MARGIN BY CITY")
-    print(night_city.to_string(index=False))
+print("\nQ5: ON-TIME DELIVERY")
+print(on_time)
 
+print("\nQ6: CONTRIBUTION MARGIN BY DAYPART")
+print(daypart_cm)
 
-# ============================================================
-# MAIN
-# ============================================================
+print("\nQ7: NIGHT CONTRIBUTION MARGIN BY CITY")
+print(night_city)
 
-def main():
+print("\nQ8: Night repeat rate:", round(q8, 2), "%")
 
-    print("=" * 60)
-    print("ZIPPTO NIGHT OWL - BUSINESS METRICS")
-    print("=" * 60)
+print("\nQ9: REFUND RATE BY DAYPART")
+print(refund_rates)
 
-    (
-        orders,
-        refunds,
-        stores,
-        riders,
-        cost_sheet,
-        rider_costs
-    ) = load_data()
+print("\nQ10: Duplicate rows removed:", q10)
+print("Q11: UTC timestamp rows:", q11)
 
-    (
-        launch_orders,
-        daypart_summary,
-        city_hour_summary,
-        store_nights
-    ) = calculate_financial_metrics(
-        orders,
-        refunds,
-        stores,
-        cost_sheet,
-        rider_costs
+print("\nSTORE-NIGHT AUDIT")
+print("Night-enabled stores:", len(night_stores))
+print("Calendar nights:", len(dates))
+print("Total store-nights:", len(store_nights))
+print(f"Total fixed cost: ₹{total_store_cost:,.2f}")
+
+print(
+    "Zero-order store-nights:",
+    (store_nights["night_order_count"] == 0).sum()
+)
+
+print(
+    "Unallocated zero-order fixed cost: ₹{:,.2f}".format(
+        store_nights["unallocated_zero_order_cost"].sum()
     )
+)
 
-    calculate_business_metrics(
-        orders,
-        refunds,
-        launch_orders
-    )
-
-    print("\nCONTRIBUTION MARGIN BY DAYPART")
-    print(daypart_summary.to_string(index=False))
-
-    print("\nCONTRIBUTION MARGIN BY CITY AND HOUR")
-    print(city_hour_summary.to_string(index=False))
-
-    print("\nSTORE-NIGHT AUDIT")
-    print(f"Total store-nights: {len(store_nights):,}")
-    print(
-        "Total fixed store cost: ₹"
-        f"{store_nights['store_night_cost'].sum():,.2f}"
-    )
-
-    print("\nBusiness metrics calculation completed!")
-
-
-if __name__ == "__main__":
-    main()
+print("\nMetrics saved successfully.")
