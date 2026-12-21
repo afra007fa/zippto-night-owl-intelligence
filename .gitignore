@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Virtual environment
+.venv/
+venv/
+
+# Raw challenge datasets
+data/raw/*.csv
+data/raw/*.json
+data/raw/*.zip
+
+# Generated temporary files
+.ipynb_checkpoints/
+.pytest_cache/
+.streamlit/secrets.toml
+
+# Environment variables
+.env
+.env.*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Generated processed datasets
+data/processed/

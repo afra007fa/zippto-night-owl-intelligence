@@ -1,0 +1,7 @@
+{
+    "Q1_total_delivered_orders": 316981,
+    "Q3_night_order_share_pct": 16.89,
+    "Q8_night_repeat_rate_pct": 85.72,
+    "Q10_duplicate_rows_removed": 3702,
+    "Q11_utc_timestamp_rows": 102224
+}
