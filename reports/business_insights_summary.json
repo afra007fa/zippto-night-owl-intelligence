@@ -1,0 +1,51 @@
+{
+    "project": "Zippto Night Owl Intelligence",
+    "analysis": "Business Insights and Customer Opportunity Analysis",
+    "customer_opportunities": {
+        "total_customers": 42000,
+        "purchasing_customers": 40334,
+        "nighttime_customers": 8968,
+        "day_and_night_customers": 8483,
+        "cross_shopping_rate_pct": 94.59,
+        "day_only_customers": 31366,
+        "potential_day_to_night_customers": 31366,
+        "high_value_customers": 8067,
+        "high_value_customer_spend": 77400027.93
+    },
+    "free_delivery_experiment": {
+        "available": true,
+        "control_orders_per_user": 0.6501,
+        "free_delivery_orders_per_user": 0.7467,
+        "orders_per_user_lift_pct": 14.85,
+        "control_contribution_per_user": 38.44,
+        "free_delivery_contribution_per_user": 25.71,
+        "contribution_per_user_lift_pct": -33.13
+    },
+    "recommendations": [
+        {
+            "area": "Nighttime customer retention",
+            "finding": "Existing nighttime customers provide an opportunity for repeat-purchase campaigns.",
+            "recommendation": "Introduce targeted nighttime loyalty rewards and repeat-order incentives."
+        },
+        {
+            "area": "Day-to-night conversion",
+            "finding": "31366 customers currently place daytime orders only.",
+            "recommendation": "Test limited-time nighttime offers for selected daytime-only customer groups."
+        },
+        {
+            "area": "Customer value",
+            "finding": "High-value customers contribute an important share of customer spend.",
+            "recommendation": "Prioritize retention, personalized offers and service quality for high-value customers."
+        },
+        {
+            "area": "Free delivery economics",
+            "finding": "The experiment increased order frequency but reduced contribution per assigned user.",
+            "recommendation": "Avoid universal free delivery. Test targeted offers and minimum basket values."
+        },
+        {
+            "area": "City-level growth",
+            "finding": "Customer and nighttime demand differ across cities.",
+            "recommendation": "Prioritize city-level campaigns and evaluate profitability before expanding nighttime operations."
+        }
+    ]
+}

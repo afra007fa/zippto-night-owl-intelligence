@@ -1,0 +1,10 @@
+{
+    "total_customers": 42000,
+    "purchasing_customers": 40334,
+    "repeat_customers": 37611,
+    "one_time_customers": 2723,
+    "overall_repeat_rate_pct": 93.25,
+    "nighttime_customers": 8968,
+    "nighttime_repeat_rate_pct": 85.72,
+    "daytime_repeat_rate_pct": 91.63
+}

@@ -1,0 +1,9 @@
+{
+    "total_customers": 42000,
+    "purchasing_customers": 40334,
+    "non_purchasing_customers": 1666,
+    "total_orders": 316981,
+    "total_night_orders": 29343,
+    "total_day_orders": 287638,
+    "total_net_customer_spend": 177203586.94
+}

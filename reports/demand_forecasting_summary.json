@@ -1,0 +1,46 @@
+{
+    "total_observed_days": 112,
+    "total_orders": 316981,
+    "average_daily_orders": 2830.19,
+    "average_daily_night_orders": 261.99,
+    "average_daily_day_orders": 2568.2,
+    "forecast_model": "RandomForestRegressor",
+    "forecast_metrics": {
+        "training_days": 84,
+        "testing_days": 21,
+        "test_actual_average_orders": 3086.48,
+        "mae": 47.78,
+        "rmse": 57.28,
+        "wape_pct": 1.55
+    },
+    "forecast_next_seven_days": [
+        {
+            "forecast_date": "2026-11-23",
+            "predicted_orders": 3063
+        },
+        {
+            "forecast_date": "2026-11-24",
+            "predicted_orders": 3094
+        },
+        {
+            "forecast_date": "2026-11-25",
+            "predicted_orders": 3126
+        },
+        {
+            "forecast_date": "2026-11-26",
+            "predicted_orders": 3087
+        },
+        {
+            "forecast_date": "2026-11-27",
+            "predicted_orders": 3089
+        },
+        {
+            "forecast_date": "2026-11-28",
+            "predicted_orders": 3098
+        },
+        {
+            "forecast_date": "2026-11-29",
+            "predicted_orders": 3112
+        }
+    ]
+}

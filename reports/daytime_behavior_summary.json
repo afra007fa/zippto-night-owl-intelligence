@@ -1,0 +1,11 @@
+{
+    "total_customers": 42000,
+    "nighttime_customers": 8968,
+    "night_only_customers": 485,
+    "day_and_night_customers": 8483,
+    "cross_shopping_rate_pct": 94.59,
+    "daytime_spend_from_nighttime_customers": 37171625.33,
+    "nighttime_spend_from_nighttime_customers": 14658877.54,
+    "daytime_orders_from_nighttime_customers": 61817,
+    "nighttime_orders_from_nighttime_customers": 29343
+}
