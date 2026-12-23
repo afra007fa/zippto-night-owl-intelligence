@@ -9,6 +9,7 @@ from statsmodels.stats.proportion import (
     proportion_confint
 )
 
+
 # ==========================================================
 # 1. CONFIGURATION
 # ==========================================================
@@ -19,10 +20,14 @@ PROCESSED_DIR = BASE_DIR / "data" / "processed"
 RAW_DIR = BASE_DIR / "data" / "raw"
 REPORT_DIR = BASE_DIR / "reports"
 
+PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+REPORT_DIR.mkdir(parents=True, exist_ok=True)
+
 LAUNCH_DATE = pd.Timestamp("2026-09-28")
 
 GROSS_MARGIN = 0.22
 PACKAGING_COST = 7.0
+
 
 # ==========================================================
 # 2. LOAD DATA
@@ -48,7 +53,11 @@ rider_costs = pd.read_csv(
     RAW_DIR / "cost_rider_by_hour.csv"
 )
 
-with open(RAW_DIR / "cost_sheet.json") as f:
+with open(
+    RAW_DIR / "cost_sheet.json",
+    encoding="utf-8"
+) as f:
+
     cost_sheet = json.load(f)
 
 GROSS_MARGIN = float(
@@ -59,34 +68,77 @@ PACKAGING_COST = float(
     cost_sheet["packaging_cost_per_order"]
 )
 
+
 # ==========================================================
 # 3. PREPARE DATA
 # ==========================================================
 
 orders["order_date_ist"] = pd.to_datetime(
-    orders["order_date_ist"]
+    orders["order_date_ist"],
+    errors="coerce"
 )
 
 orders["order_hour_ist"] = pd.to_numeric(
-    orders["order_hour_ist"]
+    orders["order_hour_ist"],
+    errors="coerce"
 )
 
 orders["created_at_ist"] = pd.to_datetime(
-    orders["created_at_ist"]
+    orders["created_at_ist"],
+    errors="coerce"
 )
 
-refunds["order_date_ist"] = pd.to_datetime(
-    refunds["order_date_ist"]
+refunds["original_order_date_ist"] = pd.to_datetime(
+    refunds["original_order_date_ist"],
+    errors="coerce"
 )
+
+# Determine the end of the observed order period.
+ANALYSIS_END_DATE = orders["order_date_ist"].max()
+
+if pd.isna(ANALYSIS_END_DATE):
+    raise ValueError(
+        "No valid order dates available for experiment analysis."
+    )
+
+# Select delivered nighttime orders during the launch period.
+# Nighttime is defined as 00:00–03:59 IST.
 
 launch_orders = orders[
     (orders["order_date_ist"] >= LAUNCH_DATE)
+    & (orders["order_date_ist"] <= ANALYSIS_END_DATE)
     & (orders["order_hour_ist"].between(0, 3))
 ].copy()
 
+if launch_orders.empty:
+    raise ValueError(
+        "No nighttime orders found during the experiment period."
+    )
+
+# ----------------------------------------------------------
+# REFUND ATTRIBUTION CORRECTION
+# ----------------------------------------------------------
+#
+# Refunds must be attributed to the original order date,
+# not the date on which the refund was processed.
+#
+# This ensures that refunds are assigned to the correct
+# experiment observation period.
+#
+# Only refunds linked to selected nighttime orders
+# are included in the experiment contribution calculation.
+
 launch_refunds = refunds[
-    refunds["order_date_ist"] >= LAUNCH_DATE
+    (refunds["original_order_date_ist"] >= LAUNCH_DATE)
+    & (refunds["original_order_date_ist"] <= ANALYSIS_END_DATE)
 ].copy()
+
+launch_refunds = launch_refunds[
+    launch_refunds["original_order_id"].isin(
+        launch_orders["order_id"]
+    )
+].copy()
+
 
 # ==========================================================
 # 4. CUSTOMER-LEVEL REFUND ATTRIBUTION
@@ -103,19 +155,34 @@ launch_orders["refund_gmv"] = (
     .fillna(0)
 )
 
+
 # ==========================================================
 # 5. CALCULATE ORDER CONTRIBUTION
 # ==========================================================
 
 hour_col = next(
-    c for c in rider_costs.columns
-    if "hour" in c.lower()
+    (
+        column
+        for column in rider_costs.columns
+        if "hour" in column.lower()
+    ),
+    None
 )
 
 cost_col = next(
-    c for c in rider_costs.columns
-    if "cost" in c.lower()
+    (
+        column
+        for column in rider_costs.columns
+        if "cost" in column.lower()
+    ),
+    None
 )
+
+if hour_col is None or cost_col is None:
+    raise ValueError(
+        "Could not identify hour and cost columns "
+        "in the rider cost dataset."
+    )
 
 rider_cost_map = dict(
     zip(
@@ -130,7 +197,20 @@ launch_orders["rider_cost"] = (
 )
 
 if launch_orders["rider_cost"].isna().any():
-    raise ValueError("Missing rider cost for some orders.")
+    raise ValueError(
+        "Missing rider cost for some orders."
+    )
+
+# Contribution calculation:
+#
+# Contribution =
+# Gross margin on merchandise value after discounts
+# + delivery fee revenue
+# - rider cost
+# - packaging cost
+#
+# Refund GMV is already negative, so it reduces
+# contribution when added to merchandise value.
 
 launch_orders["contribution"] = (
     GROSS_MARGIN
@@ -144,12 +224,15 @@ launch_orders["contribution"] = (
     - PACKAGING_COST
 )
 
+
 # ==========================================================
 # 6. RANDOMIZATION BALANCE CHECK
 # ==========================================================
 
 balance = assignment.merge(
-    customers[["customer_id", "city", "signup_date"]],
+    customers[
+        ["customer_id", "city", "signup_date"]
+    ],
     on="customer_id",
     how="left"
 )
@@ -163,21 +246,32 @@ chi2, balance_p, _, _ = stats.chi2_contingency(
     balance_table
 )
 
-group_sizes = assignment["experiment_group"].value_counts()
+group_sizes = assignment[
+    "experiment_group"
+].value_counts()
 
 print("\n" + "=" * 65)
 print("ZIPTTO NIGHT OWL - EXPERIMENT ANALYSIS")
 print("=" * 65)
 
 print("\n1. RANDOMIZATION BALANCE")
-print("Assigned customers:", len(assignment))
+
+print(
+    "Assigned customers:",
+    len(assignment)
+)
+
 print("\nGroup sizes:")
 print(group_sizes)
 
 print("\nCity distribution:")
 print(balance_table)
 
-print("City balance chi-square p-value:", round(balance_p, 6))
+print(
+    "City balance chi-square p-value:",
+    round(balance_p, 6)
+)
+
 
 # ==========================================================
 # 7. BUILD CUSTOMER-LEVEL EXPERIMENT DATASET
@@ -216,6 +310,7 @@ experiment["converted"] = (
     experiment["night_orders"] > 0
 ).astype(int)
 
+
 # ==========================================================
 # 8. GROUP-LEVEL METRICS
 # ==========================================================
@@ -232,6 +327,19 @@ group_results = (
         total_contribution=("night_contribution", "sum")
     )
 )
+
+required_groups = {
+    "control",
+    "free_delivery"
+}
+
+if not required_groups.issubset(
+    set(group_results.index)
+):
+    raise ValueError(
+        "Experiment data must contain both control "
+        "and free_delivery groups."
+    )
 
 group_results["conversion_rate_pct"] = (
     group_results["converting_users"]
@@ -263,12 +371,15 @@ group_results["cm_per_assigned_user"] = (
     / group_results["assigned_users"]
 )
 
+
 # ==========================================================
 # 9. TREATMENT LIFT
 # ==========================================================
 
 treatment = group_results.loc["free_delivery"]
+
 control = group_results.loc["control"]
+
 
 def calculate_lift(treatment_value, control_value):
 
@@ -280,6 +391,7 @@ def calculate_lift(treatment_value, control_value):
         / abs(control_value)
         * 100
     )
+
 
 lift = {
     "conversion_rate_lift_pct": calculate_lift(
@@ -308,11 +420,14 @@ lift = {
     )
 }
 
+
 # ==========================================================
 # 10. STATISTICAL SIGNIFICANCE
 # ==========================================================
 
-# Conversion rate: two-proportion z-test
+# ----------------------------------------------------------
+# CONVERSION RATE: TWO-PROPORTION Z-TEST
+# ----------------------------------------------------------
 
 successes = np.array([
     int(treatment["converting_users"]),
@@ -329,11 +444,17 @@ z_stat, conversion_p = proportions_ztest(
     sample_sizes
 )
 
-# 95% Wilson confidence intervals for conversion
+
+# ----------------------------------------------------------
+# 95% WILSON CONFIDENCE INTERVALS
+# ----------------------------------------------------------
 
 conversion_ci = {}
 
-for group in ["free_delivery", "control"]:
+for group in [
+    "free_delivery",
+    "control"
+]:
 
     row = group_results.loc[group]
 
@@ -348,7 +469,10 @@ for group in ["free_delivery", "control"]:
         round(high * 100, 3)
     ]
 
-# Welch's t-test on customer-level orders and contribution
+
+# ----------------------------------------------------------
+# WELCH'S T-TESTS
+# ----------------------------------------------------------
 
 statistical_tests = {}
 
@@ -379,6 +503,7 @@ for metric in [
         "p_value": float(test.pvalue)
     }
 
+
 # ==========================================================
 # 11. WEEK-BY-WEEK NOVELTY ANALYSIS
 # ==========================================================
@@ -397,15 +522,18 @@ weekly_orders = (
     .reset_index(name="night_orders")
 )
 
-# Create all 8 weeks for every assigned customer.
-weeks = pd.DataFrame({"week": range(1, 9)})
+# Create all eight experiment weeks
+# for every assigned customer.
+
+weeks = pd.DataFrame({
+    "week": range(1, 9)
+})
 
 weekly = assignment.merge(
     weeks,
     how="cross"
 )
 
-# Add actual weekly orders.
 weekly = weekly.merge(
     weekly_orders,
     on=["customer_id", "week"],
@@ -421,7 +549,9 @@ weekly["active"] = (
 ).astype(int)
 
 weekly_results = (
-    weekly.groupby(["week", "experiment_group"])
+    weekly.groupby(
+        ["week", "experiment_group"]
+    )
     .agg(
         assigned_users=("customer_id", "nunique"),
         total_night_orders=("night_orders", "sum"),
@@ -445,6 +575,7 @@ weekly_results.to_csv(
     index=False
 )
 
+
 # ==========================================================
 # 12. FREE DELIVERY BEHAVIOUR CHECK
 # ==========================================================
@@ -462,6 +593,7 @@ delivery_fee_check["delivery_fee_per_order"] = (
     delivery_fee_check["total_delivery_fees"]
     / delivery_fee_check["total_orders"]
 )
+
 
 # ==========================================================
 # 13. SAVE RESULTS
@@ -499,7 +631,8 @@ results = {
     ),
 
     "treatment_lift_pct": {
-        k: float(v) for k, v in lift.items()
+        k: float(v)
+        for k, v in lift.items()
     },
 
     "conversion_statistical_test": {
@@ -517,7 +650,8 @@ results = {
 
 with open(
     REPORT_DIR / "experiment_results.json",
-    "w"
+    "w",
+    encoding="utf-8"
 ) as f:
 
     json.dump(
@@ -527,38 +661,76 @@ with open(
         default=str
     )
 
+
 # ==========================================================
 # 14. DISPLAY RESULTS
 # ==========================================================
 
 print("\n2. EXPERIMENT GROUP RESULTS")
-print(group_results.round(4))
+
+print(
+    group_results.round(4)
+)
 
 print("\n3. TREATMENT LIFT")
+
 for metric, value in lift.items():
-    print(f"{metric}: {value:.2f}%")
+
+    print(
+        f"{metric}: {value:.2f}%"
+    )
 
 print("\n4. CONVERSION SIGNIFICANCE")
-print("Z-statistic:", round(z_stat, 4))
-print("P-value:", round(conversion_p, 6))
-print("95% Conversion confidence intervals:")
-print(conversion_ci)
+
+print(
+    "Z-statistic:",
+    round(z_stat, 4)
+)
+
+print(
+    "P-value:",
+    round(conversion_p, 6)
+)
+
+print(
+    "95% Conversion confidence intervals:"
+)
+
+print(
+    conversion_ci
+)
 
 print("\n5. CUSTOMER-LEVEL STATISTICAL TESTS")
+
 for metric, result in statistical_tests.items():
-    print(metric, result)
+
+    print(
+        metric,
+        result
+    )
 
 print("\n6. WEEK-BY-WEEK RESULTS")
-print(weekly_results.to_string(index=False))
+
+print(
+    weekly_results.to_string(index=False)
+)
 
 print("\n7. DELIVERY FEE CHECK")
-print(delivery_fee_check.round(4))
+
+print(
+    delivery_fee_check.round(4)
+)
 
 print("\n" + "=" * 65)
-print("EXPERIMENT ANALYSIS COMPLETED")
+
+print(
+    "EXPERIMENT ANALYSIS COMPLETED"
+)
+
 print("=" * 65)
 
 print("\nFiles saved:")
+
 print("- experiment_group_results.csv")
 print("- experiment_randomization_balance.csv")
 print("- experiment_customer_level.csv")

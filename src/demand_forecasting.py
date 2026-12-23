@@ -7,28 +7,76 @@ from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 
 
+# --------------------------------------------------
+# PROJECT PATHS
+# --------------------------------------------------
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data" / "processed"
 REPORT_DIR = BASE_DIR / "reports"
 
-REPORT_DIR.mkdir(exist_ok=True)
+REPORT_DIR.mkdir(parents=True, exist_ok=True)
 
+
+# --------------------------------------------------
+# LOAD DATA
+# --------------------------------------------------
 
 def load_data():
+
     orders = pd.read_csv(
         DATA_DIR / "cleaned_delivered_orders.csv"
     )
 
+    required_columns = [
+        "order_id",
+        "created_at_ist",
+        "order_date_ist",
+        "order_hour_ist",
+        "daypart",
+        "city"
+    ]
+
+    missing_columns = [
+        column
+        for column in required_columns
+        if column not in orders.columns
+    ]
+
+    if missing_columns:
+        raise ValueError(
+            f"Missing required columns: {missing_columns}"
+        )
+
     orders["created_at_ist"] = pd.to_datetime(
-        orders["created_at_ist"]
+        orders["created_at_ist"],
+        errors="coerce"
     )
 
     orders["order_date_ist"] = pd.to_datetime(
-        orders["order_date_ist"]
-    )
+        orders["order_date_ist"],
+        errors="coerce"
+    ).dt.normalize()
+
+    orders = orders.dropna(
+        subset=[
+            "order_id",
+            "order_date_ist",
+            "city"
+        ]
+    ).copy()
+
+    if orders.empty:
+        raise ValueError(
+            "No valid delivered orders available for forecasting."
+        )
 
     return orders
 
+
+# --------------------------------------------------
+# DAILY DEMAND ANALYSIS
+# --------------------------------------------------
 
 def prepare_daily_demand(orders):
 
@@ -37,23 +85,29 @@ def prepare_daily_demand(orders):
         .agg(
             total_orders=("order_id", "nunique"),
             nighttime_orders=(
-                "daypart",
-                lambda x: (x == "Night").sum()
+                "order_id",
+                lambda x: x[
+                    orders.loc[x.index, "daypart"] == "Night"
+                ].nunique()
             ),
             daytime_orders=(
-                "daypart",
-                lambda x: (x == "Day").sum()
+                "order_id",
+                lambda x: x[
+                    orders.loc[x.index, "daypart"] == "Day"
+                ].nunique()
             )
         )
         .reset_index()
     )
 
-    daily = daily.sort_values("order_date_ist")
+    daily = daily.sort_values(
+        "order_date_ist"
+    )
 
-    # Include dates with zero orders
+    # Include dates with zero orders.
     date_range = pd.date_range(
-        daily["order_date_ist"].min(),
-        daily["order_date_ist"].max(),
+        start=daily["order_date_ist"].min(),
+        end=daily["order_date_ist"].max(),
         freq="D"
     )
 
@@ -64,8 +118,9 @@ def prepare_daily_demand(orders):
         .reset_index()
     )
 
+    # Calendar features.
     daily["day_of_week"] = (
-        daily["order_date_ist"].dt.dayofweek
+        daily["order_date_ist"].dt.day_of_week
     )
 
     daily["day_of_month"] = (
@@ -83,47 +138,118 @@ def prepare_daily_demand(orders):
     return daily
 
 
+# --------------------------------------------------
+# CITY-WISE DEMAND ANALYSIS
+# --------------------------------------------------
+
 def analyze_city_demand(orders):
 
-    city_demand = orders.groupby(
-        ["city", "order_date_ist"]
-    ).agg(
-        daily_orders=("order_id", "nunique"),
-        nighttime_orders=(
-            "daypart",
-            lambda x: (x == "Night").sum()
+    city_demand = (
+        orders.groupby(
+            ["city", "order_date_ist"]
         )
-    ).reset_index()
+        .agg(
+            daily_orders=("order_id", "nunique"),
+            nighttime_orders=(
+                "order_id",
+                lambda x: x[
+                    orders.loc[x.index, "daypart"] == "Night"
+                ].nunique()
+            )
+        )
+        .reset_index()
+    )
 
-    city_summary = city_demand.groupby("city").agg(
-        total_orders=("daily_orders", "sum"),
-        average_daily_orders=("daily_orders", "mean"),
-        average_night_orders=("nighttime_orders", "mean"),
-        highest_daily_orders=("daily_orders", "max")
-    ).reset_index()
+    # Create a complete observation date range.
+    date_range = pd.date_range(
+        start=orders["order_date_ist"].min(),
+        end=orders["order_date_ist"].max(),
+        freq="D"
+    )
+
+    cities = sorted(
+        orders["city"].dropna().unique()
+    )
+
+    # Create every city-date combination.
+    complete_index = pd.MultiIndex.from_product(
+        [cities, date_range],
+        names=["city", "order_date_ist"]
+    )
+
+    # Fill missing city-days with zero orders.
+    city_demand = (
+        city_demand.set_index(
+            ["city", "order_date_ist"]
+        )
+        .reindex(complete_index, fill_value=0)
+        .reset_index()
+    )
+
+    city_summary = (
+        city_demand.groupby("city")
+        .agg(
+            total_orders=("daily_orders", "sum"),
+            average_daily_orders=("daily_orders", "mean"),
+            average_night_orders=("nighttime_orders", "mean"),
+            highest_daily_orders=("daily_orders", "max")
+        )
+        .reset_index()
+    )
 
     return city_demand, city_summary
 
 
+# --------------------------------------------------
+# HOURLY DEMAND ANALYSIS
+# --------------------------------------------------
+
 def analyze_hourly_demand(orders):
 
-    hourly = orders.groupby(
-        ["order_hour_ist", "daypart"]
-    ).agg(
-        total_orders=("order_id", "nunique")
-    ).reset_index()
+    hourly = (
+        orders.groupby(
+            ["order_hour_ist", "daypart"]
+        )
+        .agg(
+            total_orders=("order_id", "nunique")
+        )
+        .reset_index()
+    )
 
     return hourly
 
+
+# --------------------------------------------------
+# DEMAND FORECASTING
+# --------------------------------------------------
 
 def forecast_demand(daily):
 
     daily = daily.copy()
 
-    # Use calendar features and previous-day demand.
-    # The target is total daily orders.
-    daily["lag_1"] = daily["total_orders"].shift(1)
-    daily["lag_7"] = daily["total_orders"].shift(7)
+    daily = daily.sort_values(
+        "order_date_ist"
+    ).reset_index(drop=True)
+
+    if len(daily) < 30:
+
+        raise ValueError(
+            "At least 30 days of daily demand data are required "
+            "for this forecasting workflow."
+        )
+
+    # --------------------------------------------------
+    # LAG AND ROLLING FEATURES
+    # --------------------------------------------------
+
+    daily["lag_1"] = (
+        daily["total_orders"].shift(1)
+    )
+
+    daily["lag_7"] = (
+        daily["total_orders"].shift(7)
+    )
+
     daily["rolling_7"] = (
         daily["total_orders"]
         .shift(1)
@@ -146,8 +272,17 @@ def forecast_demand(daily):
     X = daily[features]
     y = daily["total_orders"]
 
-    # Chronological split: last 20% used for testing
+    # --------------------------------------------------
+    # CHRONOLOGICAL 80/20 SPLIT
+    # --------------------------------------------------
+
     split_index = int(len(daily) * 0.8)
+
+    if split_index == 0 or split_index >= len(daily):
+
+        raise ValueError(
+            "Insufficient data for chronological train/test splitting."
+        )
 
     X_train = X.iloc[:split_index]
     X_test = X.iloc[split_index:]
@@ -163,14 +298,22 @@ def forecast_demand(daily):
 
     model.fit(X_train, y_train)
 
+    # --------------------------------------------------
+    # TEST PREDICTIONS
+    # --------------------------------------------------
+
     predictions = model.predict(X_test)
 
     mae = mean_absolute_error(
-        y_test, predictions
+        y_test,
+        predictions
     )
 
     rmse = np.sqrt(
-        mean_squared_error(y_test, predictions)
+        mean_squared_error(
+            y_test,
+            predictions
+        )
     )
 
     actual_average = y_test.mean()
@@ -178,10 +321,14 @@ def forecast_demand(daily):
     wape = (
         np.abs(y_test - predictions).sum()
         / y_test.sum() * 100
-        if y_test.sum() > 0 else 0
+        if y_test.sum() > 0
+        else 0
     )
 
-    # Forecast the next seven days recursively.
+    # --------------------------------------------------
+    # RECURSIVE SEVEN-DAY FORECAST
+    # --------------------------------------------------
+
     history = daily["total_orders"].tolist()
 
     last_date = daily["order_date_ist"].max()
@@ -190,13 +337,17 @@ def forecast_demand(daily):
 
     for day in range(1, 8):
 
-        future_date = last_date + pd.Timedelta(days=day)
+        future_date = (
+            last_date + pd.Timedelta(days=day)
+        )
 
         row = {
-            "day_of_week": future_date.dayofweek,
+            "day_of_week": future_date.day_of_week,
             "day_of_month": future_date.day,
             "month": future_date.month,
-            "is_weekend": int(future_date.dayofweek >= 5),
+            "is_weekend": int(
+                future_date.day_of_week >= 5
+            ),
             "lag_1": history[-1],
             "lag_7": history[-7],
             "rolling_7": np.mean(history[-7:])
@@ -218,9 +369,15 @@ def forecast_demand(daily):
 
         history.append(prediction)
 
-    forecast_df = pd.DataFrame(future_rows)
+    forecast_df = pd.DataFrame(
+        future_rows
+    )
 
-    metrics = {
+    # --------------------------------------------------
+    # FORECAST METRICS
+    # --------------------------------------------------
+
+    forecast_metrics = {
         "training_days": int(len(X_train)),
         "testing_days": int(len(X_test)),
         "test_actual_average_orders": round(
@@ -231,8 +388,12 @@ def forecast_demand(daily):
         "wape_pct": round(float(wape), 2)
     }
 
-    return forecast_df, metrics
+    return forecast_df, forecast_metrics
 
+
+# --------------------------------------------------
+# MAIN PIPELINE
+# --------------------------------------------------
 
 def main():
 
@@ -267,7 +428,9 @@ def main():
 
     print("Analyzing hourly demand...")
 
-    hourly = analyze_hourly_demand(orders)
+    hourly = analyze_hourly_demand(
+        orders
+    )
 
     hourly.to_csv(
         DATA_DIR / "hourly_demand.csv",
@@ -285,9 +448,15 @@ def main():
         index=False
     )
 
+    # --------------------------------------------------
+    # SUMMARY REPORT
+    # --------------------------------------------------
+
     summary = {
         "total_observed_days": int(len(daily)),
-        "total_orders": int(daily["total_orders"].sum()),
+        "total_orders": int(
+            daily["total_orders"].sum()
+        ),
         "average_daily_orders": round(
             float(daily["total_orders"].mean()), 2
         ),
@@ -306,32 +475,63 @@ def main():
 
     with open(
         REPORT_DIR / "demand_forecasting_summary.json",
-        "w"
+        "w",
+        encoding="utf-8"
     ) as file:
-        json.dump(summary, file, indent=4)
+
+        json.dump(
+            summary,
+            file,
+            indent=4
+        )
+
+    # --------------------------------------------------
+    # TERMINAL OUTPUT
+    # --------------------------------------------------
 
     print("\nDAILY DEMAND SUMMARY")
     print("=" * 45)
-    print(f"Observed days: {len(daily)}")
-    print(f"Total orders: {daily['total_orders'].sum()}")
+
+    print(
+        f"Observed days: {len(daily)}"
+    )
+
+    print(
+        f"Total orders: {daily['total_orders'].sum()}"
+    )
+
     print(
         f"Average daily orders: "
         f"{daily['total_orders'].mean():.2f}"
     )
 
     print("\nCITY DEMAND SUMMARY")
-    print(city_summary.to_string(index=False))
+
+    print(
+        city_summary.to_string(index=False)
+    )
 
     print("\nHOURLY DEMAND")
-    print(hourly.to_string(index=False))
+
+    print(
+        hourly.to_string(index=False)
+    )
 
     print("\nFORECAST MODEL METRICS")
-    print(forecast_metrics)
+
+    print(
+        forecast_metrics
+    )
 
     print("\nNEXT SEVEN DAYS FORECAST")
-    print(forecast_df.to_string(index=False))
 
-    print("\nDemand forecasting analysis completed!")
+    print(
+        forecast_df.to_string(index=False)
+    )
+
+    print(
+        "\nDemand forecasting analysis completed!"
+    )
 
 
 if __name__ == "__main__":

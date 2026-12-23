@@ -89,10 +89,10 @@
             "rider_cost": 1701894.0,
             "variable_contribution": 1345906.9488000001,
             "packaging_cost": 205401.0,
-            "fixed_store_cost": 2097600.0,
-            "contribution_margin": -751693.0511999999,
-            "cm_per_order": -25.617457356098555,
-            "cm_pct_of_gmv": -5.392286463837165
+            "fixed_store_cost": 2060800.0,
+            "contribution_margin": -714893.0511999999,
+            "cm_per_order": -24.363325195106153,
+            "cm_pct_of_gmv": -5.128300862862904
         }
     ],
     "Q7_night_cm_by_city": [
@@ -100,33 +100,33 @@
             "city": "Hyderabad",
             "orders": 5061,
             "variable_contribution": 238499.5836,
-            "fixed_store_cost": 524400.0,
-            "contribution_margin": -285900.4164,
-            "cm_per_night_order": -56.49089436870184
+            "fixed_store_cost": 515200.0,
+            "contribution_margin": -276700.4164,
+            "cm_per_night_order": -54.673071803991306
         },
         {
             "city": "Gurugram",
             "orders": 5239,
             "variable_contribution": 234978.098,
-            "fixed_store_cost": 524400.0,
-            "contribution_margin": -289421.902,
-            "cm_per_night_order": -55.243730101164346
+            "fixed_store_cost": 515200.0,
+            "contribution_margin": -280221.902,
+            "cm_per_night_order": -53.487669784309986
         },
         {
             "city": "Mumbai",
             "orders": 8973,
             "variable_contribution": 404482.1252,
-            "fixed_store_cost": 524400.0,
-            "contribution_margin": -119917.87479999999,
-            "cm_per_night_order": -13.364301214755375
+            "fixed_store_cost": 515200.0,
+            "contribution_margin": -110717.87479999999,
+            "cm_per_night_order": -12.339003098183438
         },
         {
             "city": "Bengaluru",
             "orders": 10070,
             "variable_contribution": 467947.142,
-            "fixed_store_cost": 524400.0,
-            "contribution_margin": -56452.85800000001,
-            "cm_per_night_order": -5.6060434955312815
+            "fixed_store_cost": 515200.0,
+            "contribution_margin": -47252.85800000001,
+            "cm_per_night_order": -4.6924387288977165
         }
     ],
     "Q8_night_repeat_rate_pct": 85.72,
@@ -148,10 +148,10 @@
     "Q11_utc_timestamp_rows": 102224,
     "store_night_audit": {
         "night_enabled_stores": 16,
-        "calendar_nights": 57,
-        "store_nights": 912,
-        "total_fixed_cost": 2097600.0,
-        "zero_order_store_nights": 16,
-        "unallocated_zero_order_cost": 36800.0
+        "calendar_nights": 56,
+        "store_nights": 896,
+        "total_fixed_cost": 2060800.0,
+        "zero_order_store_nights": 0,
+        "unallocated_zero_order_cost": 0.0
     }
 }

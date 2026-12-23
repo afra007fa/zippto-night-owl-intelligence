@@ -5,12 +5,20 @@ import pandas as pd
 import numpy as np
 
 
+# --------------------------------------------------
+# PROJECT PATHS
+# --------------------------------------------------
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data" / "processed"
 REPORT_DIR = BASE_DIR / "reports"
 
 REPORT_DIR.mkdir(exist_ok=True)
 
+
+# --------------------------------------------------
+# LOAD DATA
+# --------------------------------------------------
 
 def load_data():
 
@@ -29,10 +37,15 @@ def load_data():
     return customers, orders, refunds
 
 
+# --------------------------------------------------
+# CUSTOMER DAY/NIGHT BEHAVIOR ANALYSIS
+# --------------------------------------------------
+
 def analyze_daytime_behavior(customers, orders, refunds):
 
-    # Calculate customer-level day and night orders
+    # Calculate customer-level day and night metrics
     behavior = orders.groupby("customer_id").agg(
+
         total_orders=("order_id", "count"),
 
         daytime_orders=(
@@ -59,6 +72,20 @@ def analyze_daytime_behavior(customers, orders, refunds):
             ].sum()
         ),
 
+        daytime_discounts=(
+            "discount",
+            lambda x: x[
+                orders.loc[x.index, "daypart"] == "Day"
+            ].sum()
+        ),
+
+        nighttime_discounts=(
+            "discount",
+            lambda x: x[
+                orders.loc[x.index, "daypart"] == "Night"
+            ].sum()
+        ),
+
         daytime_delivery_fees=(
             "delivery_fee",
             lambda x: x[
@@ -72,6 +99,7 @@ def analyze_daytime_behavior(customers, orders, refunds):
                 orders.loc[x.index, "daypart"] == "Night"
             ].sum()
         )
+
     ).reset_index()
 
     # Merge with complete customer list
@@ -81,12 +109,16 @@ def analyze_daytime_behavior(customers, orders, refunds):
         how="left"
     )
 
+    # Fill missing numerical values for customers
+    # who have not placed any orders
     numeric_columns = [
         "total_orders",
         "daytime_orders",
         "nighttime_orders",
         "daytime_gmv",
         "nighttime_gmv",
+        "daytime_discounts",
+        "nighttime_discounts",
         "daytime_delivery_fees",
         "nighttime_delivery_fees"
     ]
@@ -95,7 +127,10 @@ def analyze_daytime_behavior(customers, orders, refunds):
         behavior[numeric_columns].fillna(0)
     )
 
-    # Classify customers based on day/night behavior
+    # --------------------------------------------------
+    # CUSTOMER BEHAVIOR SEGMENTATION
+    # --------------------------------------------------
+
     behavior["behavior_segment"] = np.select(
         [
             (
@@ -124,7 +159,10 @@ def analyze_daytime_behavior(customers, orders, refunds):
         default="No Purchase"
     )
 
-    # Calculate refunds by original order daypart
+    # --------------------------------------------------
+    # REFUNDS BY ORIGINAL ORDER DAYPART
+    # --------------------------------------------------
+
     refunds_by_daypart = refunds.groupby(
         ["customer_id", "original_daypart"]
     )["gmv"].sum().unstack(fill_value=0)
@@ -146,21 +184,32 @@ def analyze_daytime_behavior(customers, orders, refunds):
         "daytime_refunds",
         "nighttime_refunds"
     ]:
+
         if column not in behavior.columns:
             behavior[column] = 0
 
         behavior[column] = behavior[column].fillna(0)
 
-    # Net spending after discounts and refunds
+    # --------------------------------------------------
+    # CORRECTED NET CUSTOMER SPENDING
+    # --------------------------------------------------
+    # Formula:
+    # Net Spend = GMV - Discounts + Refunds + Delivery Fees
+    #
+    # Refund GMV is already negative.
+    # Therefore, adding refunds correctly reduces spending.
+
     behavior["daytime_net_spend"] = (
         behavior["daytime_gmv"]
-        - behavior["daytime_refunds"]
+        - behavior["daytime_discounts"]
+        + behavior["daytime_refunds"]
         + behavior["daytime_delivery_fees"]
     )
 
     behavior["nighttime_net_spend"] = (
         behavior["nighttime_gmv"]
-        - behavior["nighttime_refunds"]
+        - behavior["nighttime_discounts"]
+        + behavior["nighttime_refunds"]
         + behavior["nighttime_delivery_fees"]
     )
 
@@ -169,7 +218,10 @@ def analyze_daytime_behavior(customers, orders, refunds):
         + behavior["nighttime_net_spend"]
     )
 
-    # Daytime order share among customers who order at night
+    # --------------------------------------------------
+    # DAYTIME ORDER SHARE
+    # --------------------------------------------------
+
     behavior["daytime_order_share_pct"] = np.where(
         behavior["total_orders"] > 0,
         behavior["daytime_orders"]
@@ -180,22 +232,38 @@ def analyze_daytime_behavior(customers, orders, refunds):
     return behavior
 
 
+# --------------------------------------------------
+# BEHAVIOR SEGMENT SUMMARY
+# --------------------------------------------------
+
 def create_segment_summary(behavior):
 
     summary = behavior.groupby(
         "behavior_segment"
     ).agg(
+
         customers=("customer_id", "count"),
+
         total_orders=("total_orders", "sum"),
+
         daytime_orders=("daytime_orders", "sum"),
+
         nighttime_orders=("nighttime_orders", "sum"),
+
         daytime_spend=("daytime_net_spend", "sum"),
+
         nighttime_spend=("nighttime_net_spend", "sum"),
+
         average_total_spend=("total_net_spend", "mean")
+
     ).reset_index()
 
     return summary
 
+
+# --------------------------------------------------
+# MAIN EXECUTION
+# --------------------------------------------------
 
 def main():
 
@@ -225,7 +293,10 @@ def main():
         index=False
     )
 
-    # Analyze nighttime customers
+    # --------------------------------------------------
+    # NIGHTTIME CUSTOMER ANALYSIS
+    # --------------------------------------------------
+
     nighttime_customers = behavior[
         behavior["nighttime_orders"] > 0
     ]
@@ -253,7 +324,12 @@ def main():
         nighttime_customers["nighttime_net_spend"].sum()
     )
 
+    # --------------------------------------------------
+    # SUMMARY REPORT
+    # --------------------------------------------------
+
     summary_report = {
+
         "total_customers": int(
             behavior["customer_id"].nunique()
         ),
@@ -295,7 +371,16 @@ def main():
         REPORT_DIR / "daytime_behavior_summary.json",
         "w"
     ) as file:
-        json.dump(summary_report, file, indent=4)
+
+        json.dump(
+            summary_report,
+            file,
+            indent=4
+        )
+
+    # --------------------------------------------------
+    # DISPLAY RESULTS
+    # --------------------------------------------------
 
     print("\nCUSTOMER DAY/NIGHT BEHAVIOR")
     print("=" * 50)

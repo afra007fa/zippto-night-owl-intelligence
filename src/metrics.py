@@ -13,7 +13,7 @@ PROCESSED_DIR = BASE_DIR / "data" / "processed"
 REPORT_DIR = BASE_DIR / "reports"
 
 LAUNCH_DATE = pd.Timestamp("2026-09-28").date()
-ANALYSIS_END_DATE = pd.Timestamp("2026-11-23").date()
+ANALYSIS_END_DATE = pd.Timestamp("2026-11-22").date()
 
 # ==========================================================
 # 2. LOAD DATA
@@ -66,6 +66,12 @@ for df in [orders, refunds]:
     for col in ["gmv", "discount", "delivery_fee"]:
         df[col] = pd.to_numeric(df[col], errors="coerce")
 
+# Parse the original order date separately for refund attribution.
+refunds["original_order_date_ist"] = pd.to_datetime(
+    refunds["original_order_date_ist"],
+    errors="coerce"
+).dt.date
+
 orders["daypart"] = np.where(
     orders["order_hour_ist"].between(0, 3),
     "Night",
@@ -73,11 +79,13 @@ orders["daypart"] = np.where(
 )
 
 launch_orders = orders[
-    orders["order_date_ist"] >= LAUNCH_DATE
+    (orders["order_date_ist"] >= LAUNCH_DATE)
+    & (orders["order_date_ist"] <= ANALYSIS_END_DATE)
 ].copy()
 
 launch_refunds = refunds[
-    refunds["order_date_ist"] >= LAUNCH_DATE
+    (refunds["original_order_date_ist"] >= LAUNCH_DATE)
+    & (refunds["original_order_date_ist"] <= ANALYSIS_END_DATE)
 ].copy()
 
 # ==========================================================
@@ -236,16 +244,16 @@ assert len(night_stores) == 16, (
     f"Expected 16 night stores, found {len(night_stores)}"
 )
 
-assert len(dates) == 57, (
-    f"Expected 57 nights, found {len(dates)}"
+assert len(dates) == 56, (
+    f"Expected 56 nights, found {len(dates)}"
 )
 
-assert len(store_nights) == 912, (
-    f"Expected 912 store-nights, found {len(store_nights)}"
+assert len(store_nights) == 896, (
+    f"Expected 896 store-nights, found {len(store_nights)}"
 )
 
-assert total_store_cost == 2097600, (
-    f"Expected ₹2,097,600, found ₹{total_store_cost}"
+assert total_store_cost == 2060800, (
+    f"Expected ₹2,060,800, found ₹{total_store_cost}"
 )
 
 # ==========================================================
@@ -298,12 +306,14 @@ city_gmv = (
 )
 
 city_refunds = (
-    launch_refunds.groupby("city")["gmv"]
+    launch_refunds.groupby("original_city")["gmv"]
     .sum()
     .rename("refund_gmv")
 )
 
-city_gmv = city_gmv.join(city_refunds).fillna(
+city_gmv = city_gmv.join(
+    city_refunds.rename_axis("city")
+).fillna(
     {"refund_gmv": 0}
 )
 

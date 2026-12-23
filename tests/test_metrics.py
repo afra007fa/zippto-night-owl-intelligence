@@ -64,8 +64,27 @@ def test_store_night_cost_audit():
         PROCESSED_DIR / "store_night_cost_audit.csv"
     )
 
-    assert round(df["fixed_store_cost"].sum(), 2) == 2097600.00
+    # Verify the number of night-enabled stores.
     assert df["store_id"].nunique() == 16
+
+    # Verify the corrected analysis period.
+    assert df["order_date_ist"].nunique() == 56
+
+    # Verify total store-night combinations.
+    assert len(df) == 896
+
+    # Verify corrected fixed store cost.
+    assert round(
+        df["fixed_store_cost"].sum(), 2
+    ) == 2060800.00
+
+    # Verify there are no zero-order store-nights.
+    assert (df["night_order_count"] == 0).sum() == 0
+
+    # Verify there is no unallocated fixed cost.
+    assert round(
+        df["unallocated_zero_order_cost"].sum(), 2
+    ) == 0.00
 
 
 def test_experiment_results_exist():
