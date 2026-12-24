@@ -1,8 +1,8 @@
 # 🌙 Zippto Night Owl Intelligence
 
-**🚀 Live Dashboard:** [Open Zippto Night Owl Intelligence](https://zippto-night-owl-intelligence-ghcbtxwgepuwfoivhh2iwb.streamlit.app/)
-
 ### Nighttime Business Performance & Customer Intelligence
+
+**🚀 Live Dashboard:** [Open Zippto Night Owl Intelligence](https://zippto-night-owl-intelligence-ghcbtxwgepuwfoivhh2iwb.streamlit.app/)
 
 An end-to-end data analytics project that evaluates nighttime grocery delivery performance, investigates customer behaviour, measures promotional effectiveness, forecasts demand, and identifies opportunities to improve business profitability.
 
@@ -101,30 +101,30 @@ The Streamlit dashboard contains six analytical sections.
 
 Nighttime operations generate demand but currently face a profitability challenge.
 
-| Metric                               |      Result |
-| ------------------------------------ | ----------: |
-| Nighttime orders                     |      29,343 |
-| Nighttime order share                |      16.89% |
-| Nighttime AOV                        |     ₹475.08 |
-| Daytime AOV                          |     ₹575.30 |
-| Nighttime CM per order               |     -₹24.36 |
-| Nighttime CM percentage of gross GMV |      -5.13% |
-| Total nighttime contribution margin  | -₹7.15 lakh |
-| Nighttime fixed store costs          | ₹20.61 lakh |
+| **Metric** | **Result** |
+|---|---:|
+| Nighttime orders | 29,343 |
+| Nighttime order share | 16.89% |
+| Nighttime AOV | ₹475.08 |
+| Daytime AOV | ₹575.30 |
+| Nighttime CM per order | -₹24.36 |
+| Nighttime CM percentage of gross GMV | -5.13% |
+| Total nighttime contribution margin | -₹7.15 lakh |
+| Nighttime fixed store costs | ₹20.61 lakh |
 
 The findings suggest that nighttime operations require changes to pricing, delivery costs, and order economics before expansion.
 
 ### Customer Intelligence
 
-| Metric                  | Result |
-| ----------------------- | -----: |
-| Total customers         | 42,000 |
-| Nighttime customers     |  8,968 |
-| Day-and-night customers |  8,483 |
-| Night-only customers    |    485 |
-| High-value customers    |  8,067 |
-| Overall repeat rate     | 93.25% |
-| Nighttime repeat rate   | 85.72% |
+| **Metric** | **Result** |
+|---|---:|
+| Total customers | 42,000 |
+| Nighttime customers | 8,968 |
+| Day-and-night customers | 8,483 |
+| Night-only customers | 485 |
+| High-value customers | 8,067 |
+| Overall repeat rate | 93.25% |
+| Nighttime repeat rate | 85.72% |
 
 Most nighttime customers also purchase during daytime hours, indicating an opportunity to improve customer engagement across dayparts.
 
@@ -132,12 +132,12 @@ Most nighttime customers also purchase during daytime hours, indicating an oppor
 
 The experiment evaluated free delivery against the control group.
 
-| Metric                         | Relative change |
-| ------------------------------ | --------------: |
-| Conversion rate                |          +1.67% |
-| Orders per assigned user       |         +14.85% |
-| GMV per assigned user          |         +15.10% |
-| Contribution per assigned user |         -33.13% |
+| **Metric** | **Relative change** |
+|---|---:|
+| Conversion rate | +1.67% |
+| Orders per assigned user | +14.85% |
+| GMV per assigned user | +15.10% |
+| Contribution per assigned user | -33.13% |
 
 The conversion improvement was not statistically significant (p = 0.3773).
 
@@ -149,16 +149,16 @@ However, the reduction in contribution per assigned customer was statistically s
 
 A Random Forest regression model was developed using historical order data.
 
-| Metric               |   Result |
-| -------------------- | -------: |
-| Observed days        |      112 |
-| Total orders         |  316,981 |
+| **Metric** | **Result** |
+|---|---:|
+| Observed days | 112 |
+| Total orders | 316,981 |
 | Average daily orders | 2,830.19 |
-| Training days        |       84 |
-| Testing days         |       21 |
-| MAE                  |    47.78 |
-| RMSE                 |    57.28 |
-| WAPE                 |    1.55% |
+| Training days | 84 |
+| Testing days | 21 |
+| MAE | 47.78 |
+| RMSE | 57.28 |
+| WAPE | 1.55% |
 
 The project also generates a seven-day forecast.
 
@@ -168,18 +168,18 @@ The forecast represents the historical analysis period and is not a current oper
 
 ## 5. Technology Stack
 
-| Technology     | Purpose                           |
-| -------------- | --------------------------------- |
-| Python         | Core programming and analysis     |
-| Pandas         | Data manipulation and aggregation |
-| NumPy          | Numerical computation             |
-| Scikit-learn   | Machine learning and forecasting  |
-| SciPy          | Statistical testing               |
-| Streamlit      | Interactive dashboard             |
-| Plotly         | Interactive visualisations        |
-| Matplotlib     | Data visualisation                |
-| Pytest         | Automated testing                 |
-| Git and GitHub | Version control                   |
+| **Technology** | **Purpose** |
+|---|---|
+| Python | Core programming and analysis |
+| Pandas | Data manipulation and aggregation |
+| NumPy | Numerical computation |
+| Scikit-learn | Machine learning and forecasting |
+| SciPy | Statistical testing |
+| Streamlit | Interactive dashboard |
+| Plotly | Interactive visualisations |
+| Matplotlib | Data visualisation |
+| Pytest | Automated testing |
+| Git and GitHub | Version control |
 
 ---
 
@@ -294,13 +294,13 @@ The project uses the following analytical rules:
 
 ### Contribution Margin Assumptions
 
-| Component              |                 Assumption |
-| ---------------------- | -------------------------: |
-| Gross margin           |                        22% |
-| Packaging cost         |               ₹7 per order |
-| Rider cost             |             Varies by hour |
+| **Component** | **Assumption** |
+|---|---|
+| Gross margin | 22% |
+| Packaging cost | ₹7 per order |
+| Rider cost | Varies by hour |
 | Night store fixed cost | ₹2,300 per store per night |
-| Night-enabled stores   |                         16 |
+| Night-enabled stores | 16 |
 
 These are analytical assumptions used for the project, not verified company financial disclosures.
 
