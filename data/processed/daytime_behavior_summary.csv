@@ -1,0 +1,5 @@
+behavior_segment,customers,total_orders,daytime_orders,nighttime_orders,daytime_spend,nighttime_spend,average_total_spend
+Both Day and Night,8483,89564.0,61817.0,27747.0,35114719.64,12859225.3,5655.3041306141695
+Day Only,31366,225821.0,225821.0,0.0,128506065.26,0.0,4096.986076005866
+Night Only,485,1596.0,0.0,1596.0,0.0,723576.74,1491.9108041237114
+No Purchase,1666,0.0,0.0,0.0,0.0,0.0,0.0
