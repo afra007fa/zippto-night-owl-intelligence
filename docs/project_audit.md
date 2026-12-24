@@ -1,280 +1,248 @@
-# Zippto Night Owl Intelligence
-## Final Project Audit
+﻿# Final Project Audit
+## Zippto Night Owl Intelligence
 
-**Project:** Nighttime Business Performance & Customer Intelligence  
-**Analysis Period:** August 3 – November 22, 2026  
-**Nighttime Window:** 00:00–04:00 IST  
-**Nighttime Launch Date:** September 28, 2026  
-**Cities:** Bengaluru, Mumbai, Gurugram, Hyderabad
+**Project:** Zippto Night Owl Intelligence
+**Prepared by:** Fathima Afra M J
+**Audit date:** 24 December 2026
+**Analysis period:** 3 August â€“ 22 November 2026
+**Nighttime window:** 00:00â€“04:00 IST
+**Cities:** Bengaluru, Mumbai, Gurugram and Hyderabad
 
 ---
 
 ## 1. Audit Overview
 
-This document summarizes the technical and analytical review of Zippto Night Owl Intelligence.
+This document consolidates the final verification of the Zippto Night Owl Intelligence project.
 
-The project evaluates nighttime business performance, customer behaviour, promotional effectiveness, profitability, and demand forecasting through data analytics, statistical testing, machine learning, and an interactive Streamlit dashboard.
+The audit covers data preparation, business metrics, customer intelligence, promotional experiment analysis, demand forecasting, dashboard functionality, automated testing and documentation.
 
-The audit covers data preparation, analytical calculations, financial assumptions, experiment methodology, forecasting, customer intelligence, dashboard presentation, documentation, and automated testing.
-
----
+The objective is to ensure that the project outputs are consistent, reproducible and suitable for business review.
 
 ## 2. Data Quality and Cleaning
 
-### Cleaning Summary
+The cleaning workflow is implemented in `src/clean_data.py`.
 
-| Metric | Result |
+| Data quality measure | Result |
 |---|---:|
 | Raw records | 340,249 |
 | Duplicate records removed | 3,702 |
 | Test orders excluded | 900 |
+| Cancelled orders excluded | 8,661 |
 | Delivered orders | 316,981 |
 | Refund transactions | 10,005 |
-| Cancelled orders excluded | 8,661 |
 
-### Validation Results
+Additional validation:
+- City names were standardized across the four target cities.
+- Timestamps were converted to Indian Standard Time.
+- Order-level time features were created.
+- Refund records were checked for unmatched references.
+- No unmatched refund records were reported.
+- No duplicate refund IDs were reported.
+- No missing original order dates or cities were reported in the refund validation.
+- Nighttime store-cost allocation was checked across 896 store-nights.
+- No zero-order store-nights or unallocated fixed costs were reported.
 
-- City names standardized.
-- Legacy UTC timestamps converted to IST.
-- Application timestamps retained in IST.
-- Duplicate delivered order IDs checked.
-- Invalid and test records excluded from primary order analysis.
-- Refund transactions linked to original orders.
-- Refund attribution fields retained for daypart and launch-period analysis.
+**Reconciliation note:** The final delivered-order count must be interpreted alongside the separate refund dataset and the exclusion rules. Refund transactions should not be treated as cancelled orders. The raw-record reconciliation should explicitly state whether refund records were included in the original 340,249 records.
 
-### Audit Assessment
+## 3. Business Metrics Validation
 
-The data cleaning workflow and its principal integrity checks were reviewed. Refund linkage and delivered-order counts were reconciled against the analytical outputs.
+The business metrics analysis evaluated order volume, average order value, contribution, refunds and day-versus-night performance.
 
-Additional automated edge-case testing remains a recommended improvement.
+| Metric | Daytime | Nighttime |
+|---|---:|---:|
+| Average order value | â‚¹575.30 | â‚¹475.08 |
+| Contribution per order | â‚¹94.88 | -â‚¹24.36 |
+| Refund rate | 1.81% | 2.72% |
+| Repeat rate | 91.63% | 85.72% |
 
----
+Key findings:
+- Nighttime orders represented 16.89% of delivered orders.
+- Post-launch nighttime delivered orders totalled 29,343.
+- Nighttime contribution margin was approximately -5.13% of gross GMV.
+- Estimated total nighttime contribution was approximately -â‚¹7.15 lakh.
+- Nighttime performance varied significantly across cities.
 
-## 3. Business Metrics and Financial Analysis
+### City-level nighttime contribution per order
 
-The project compares daytime and nighttime order performance, revenue, delivery efficiency, refunds, and contribution margin.
-
-### Key Findings
-
-| Metric | Result |
+| City | Contribution per order |
 |---|---:|
-| Total delivered orders | 316,981 |
-| Nighttime orders after launch | 29,343 |
-| Nighttime order share | 16.89% |
-| Daytime AOV | ₹575.30 |
-| Nighttime AOV | ₹475.08 |
-| Daytime CM per order | ₹94.88 |
-| Nighttime CM per order | -₹24.36 |
-| Nighttime CM percentage of gross GMV | -5.13% |
-| Total nighttime contribution margin | Approximately -₹7.15 lakh |
+| Bengaluru | -â‚¹4.69 |
+| Mumbai | -â‚¹12.34 |
+| Gurugram | -â‚¹53.49 |
+| Hyderabad | -â‚¹54.67 |
 
-### Store-Night Cost Audit
-
-| Metric | Result |
-|---|---:|
-| Night-enabled stores | 16 |
-| Nights observed after launch | 56 |
-| Store-nights | 896 |
-| Fixed store costs | ₹20,60,800 |
-| Zero-order store-nights | 0 |
-| Unallocated fixed costs | ₹0 |
-
-### Audit Assessment
-
-The contribution-margin calculations, nighttime cost allocation, and daypart metrics were reviewed.
-
-Nighttime operations generate meaningful order volume but show negative contribution margin under the project's stated cost assumptions.
-
----
+These results indicate that nighttime demand exists, but the economics require improvement before aggressive expansion.
 
 ## 4. Customer Intelligence
 
-The project evaluates customer spending, purchasing frequency, daypart behaviour, retention, and customer segments.
-
-### Key Findings
+Customer intelligence analysis covered 42,000 customers.
 
 | Metric | Result |
 |---|---:|
-| Registered customers | 42,000 |
-| Purchasing customers | 40,334 |
+| Total customers | 42,000 |
+| Customers who purchased | 40,334 |
+| Customers without purchases | 1,666 |
 | Nighttime customers | 8,968 |
-| Day-and-night customers | 8,483 |
 | Night-only customers | 485 |
+| Day-and-night customers | 8,483 |
 | High-value customers | 8,067 |
+| Cross-shopping rate | 94.59% |
 | Overall repeat rate | 93.25% |
-| Nighttime repeat rate | 85.72% |
-| Daytime repeat rate | 91.63% |
 
-### Audit Assessment
+Key findings:
+- Most nighttime customers also purchased during daytime.
+- Night-only customers represented a relatively small segment.
+- Existing customers provide an opportunity for targeted nighttime engagement.
+- High-value customers represent an important segment for retention strategies.
 
-Customer aggregation, behavioural segmentation, and day/night classification were reviewed.
+Customer segments are descriptive analytical groups and should not be interpreted as predicted lifetime value.
 
-The corrected net-spend formula is:
+## 5. Promotional Experiment Audit
 
-**Net Spend = GMV − Discounts + Refunds + Delivery Fees**
+The experiment compared free-delivery treatment customers with a control group.
 
-Refund GMV is negative and is attributed to the original order's daypart.
-
-Customer value segments represent observed spending rather than customer lifetime value or profitability.
-
-Independent numerical reconciliation of all customer spending summaries remains a recommended final validation.
-
----
-
-## 5. Experiment Analysis
-
-The free-delivery experiment evaluates customer behaviour and financial impact.
-
-### Experiment Population
-
-| Group | Assigned Customers |
+| Experiment group | Customers |
 |---|---:|
+| Free delivery | 21,098 |
 | Control | 20,902 |
-| Free Delivery | 21,098 |
 | Total | 42,000 |
 
-City distribution was balanced across groups, with a chi-square test p-value of 0.492489.
+Randomization balance across cities was checked. The reported city-distribution balance test produced a p-value of 0.492489.
 
-### Results
-
-| Metric | Relative Change |
-|---|---:|
-| Conversion rate | +1.67% |
-| Orders per assigned user | +14.85% |
-| GMV per assigned user | +15.10% |
-| Contribution per assigned user | -33.13% |
-
-Conversion improvement was not statistically significant (p = 0.377279).
-
-Contribution per assigned user decreased significantly, with a 95% confidence interval for the difference of approximately -₹14.35 to -₹11.12.
-
-### Audit Assessment
-
-The experiment's group sizes, customer-level metrics, statistical comparisons, and contribution impact were reviewed.
-
-The results support avoiding universal free delivery under the current cost structure.
-
-A limitation remains regarding the availability of exact experiment assignment and treatment exposure timestamps.
-
----
-
-## 6. Demand Forecasting
-
-A Random Forest regression model was developed to analyse daily demand and generate a seven-day forecast.
-
-### Results
+### Experiment findings
 
 | Metric | Result |
 |---|---:|
-| Observed days | 112 |
-| Total orders | 316,981 |
+| Conversion relative lift | +1.67% |
+| Conversion significance p-value | 0.3773 |
+| Orders per user lift | +14.85% |
+| GMV per user lift | +15.10% |
+| Contribution per user change | -33.13% |
+
+The confidence interval for the contribution-per-user difference was approximately -â‚¹14.35 to -â‚¹11.12.
+
+**Interpretation:** Free delivery increased ordering activity and customer spending, but reduced contribution per user. The conversion improvement was not statistically significant at the conventional 5% level.
+
+Universal free delivery is therefore not supported by the experiment's contribution results.
+
+## 6. Demand Forecasting Audit
+
+The demand forecasting workflow used historical daily order data.
+
+| Forecast evaluation measure | Result |
+|---|---:|
+| Historical observations | 112 days |
+| Total orders in analysis period | 316,981 |
 | Average daily orders | 2,830.19 |
-| Training days | 84 |
-| Testing days | 21 |
+| Training observations | 84 |
+| Test observations | 21 |
 | MAE | 47.78 |
 | RMSE | 57.28 |
 | WAPE | 1.55% |
 
-### Audit Assessment
+The generated forecast covers 23â€“29 November 2026.
 
-The chronological training and testing split, city-level demand aggregation, and forecasting workflow were reviewed.
+**Important limitation:** These forecast dates are historical relative to the audit date. The output represents a historical forecast exercise, not a live forecast.
 
-City averages were corrected to account for zero-order days using a complete city-date grid.
+The evaluation may be optimistic because lag features during the test period use observed values, whereas a recursive multi-day forecast would depend on previously predicted values.
 
-Forecast performance may be optimistic because historical lag values during the test period use actual observed demand, while future forecasts recursively use predictions.
+## 7. Financial Assumptions and Limitations
 
-The generated forecast dates are historical and should not be presented as a current operational forecast.
+The financial analysis uses analytical assumptions, including:
+- Gross margin assumption of 22%.
+- Packaging cost assumption of â‚¹7 per order.
+- Rider costs that vary by hour.
+- Nighttime fixed store cost of â‚¹2,300 per store per night.
+- 16 nighttime-enabled stores.
+
+The estimated nighttime fixed store cost is â‚¹20,60,800 across 896 store-nights.
+
+These are modelling assumptions, not independently verified company financial disclosures.
+
+Actual profitability may differ because of unobserved operating costs, incentives, staffing, taxes and other financial factors.
+
+## 8. Dashboard and Deployment Verification
+
+The Streamlit dashboard was deployed through Streamlit Community Cloud.
+
+Verification performed:
+- Dashboard opened successfully.
+- Dashboard was tested in a desktop browser.
+- Mobile layout was checked.
+- Incognito access was tested.
+- Login was not required for public access.
+- Dashboard filters were tested.
+- Required aggregate CSV datasets were added to the repository to support deployment.
+
+The dashboard presents business performance, customer intelligence, experiment findings, demand forecasting and related business insights.
+
+The public dashboard should be checked again after any future deployment changes.
+
+## 9. Automated Testing
+
+The project test suite was executed using:
+
+`python -m pytest -v`
+
+**Result: 12 tests passed.**
+
+The tests cover selected data-cleaning and validation functions.
+
+Passing automated tests do not guarantee that every analytical assumption or business interpretation is correct. Outputs should also be reviewed against the source data and methodology.
+
+## 10. Reproducibility and Project Structure
+
+The analysis is organized into separate Python modules under `src/`.
+
+The main workflows include:
+
+- `src/clean_data.py`
+- `src/metrics.py`
+- `src/experiment.py`
+- `src/confidence_intervals.py`
+- `src/customer_intelligence.py`
+- `src/daytime_behavior.py`
+- `src/customer_retention.py`
+- `src/demand_forecasting.py`
+- `src/business_insights.py`
+
+The project also contains:
+- `dashboard/` for the Streamlit application.
+- `tests/` for automated tests.
+- `reports/` for generated analytical summaries and the CFO memo.
+- `docs/` for project documentation.
+- `sql/` for SQL analysis.
+- `requirements.txt` for dependencies.
+
+Raw and sensitive row-level datasets should not be unnecessarily committed to the public repository. The dashboard uses the required aggregate outputs.
+
+## 11. Final Business Assessment
+
+The analysis identifies meaningful nighttime customer demand, but nighttime economics are weaker than daytime economics.
+
+The experiment also demonstrates that increasing orders through free delivery does not necessarily improve profitability.
+
+Recommended priorities:
+
+1. Improve nighttime contribution per order.
+2. Investigate high-cost nighttime operations, particularly in Gurugram and Hyderabad.
+3. Focus on existing customers and targeted engagement.
+4. Avoid universal free-delivery promotions without contribution safeguards.
+5. Monitor refund rates, average order value and contribution together.
+6. Evaluate expansion only after unit economics improve.
+
+## 12. Final Audit Conclusion
+
+The project includes a complete analytical workflow covering data cleaning, business performance, customer intelligence, promotional experimentation, demand forecasting and dashboard presentation.
+
+The automated test suite passed all 12 tests, and the deployed dashboard was successfully accessed and tested.
+
+The findings consistently indicate that nighttime demand is present, but profitability remains the central business challenge.
+
+The project is suitable for final review subject to the documented limitations and final reconciliation of the raw-record and refund counts.
 
 ---
 
-## 7. Dashboard and Business Insights
-
-The Streamlit dashboard contains six sections:
-
-1. Executive Overview
-2. Business Metrics
-3. Customer Intelligence
-4. Experiment Analysis
-5. Demand Forecasting
-6. Business Insights
-
-### Audit Assessment
-
-Dashboard structure, key business indicators, financial summaries, experiment comparisons, forecasting presentation, and business recommendations were reviewed.
-
-Recommendations are presented as analytical opportunities and hypotheses rather than guaranteed outcomes.
-
-Final end-to-end dashboard verification remains part of the recommended submission checklist.
-
----
-
-## 8. Automated Testing
-
-The current automated test suite covers:
-
-- City standardization
-- Application timestamp conversion
-- Legacy timestamp conversion
-- Daypart feature generation
-- Cleaned-order integrity
-- Metrics output existence
-- Delivered-order count
-- City-level net GMV
-- Negative nighttime contribution
-- Store-night cost allocation
-- Experiment output existence
-- Experiment group population
-
-### Latest Test Results
-
-**12 tests passed in 2.25 seconds.**
-
-### Recommended Improvements
-
-- Add cleaning edge-case tests.
-- Strengthen financial metric assertions.
-- Add refund attribution checks.
-- Add customer-level spending reconciliation tests.
-- Add end-to-end pipeline validation.
-
----
-
-## 9. Known Limitations
-
-- Financial calculations depend on analytical assumptions rather than verified company financial disclosures.
-- Customer value segments are spending-based.
-- Experiment exposure chronology is not fully established by the available assignment data.
-- Weekly experiment comparisons are descriptive.
-- Forecast performance may be optimistic relative to recursive multi-step deployment.
-- Forecast dates represent historical analysis.
-- Automated tests cover important checks but do not yet provide comprehensive end-to-end validation.
-
----
-
-## 10. Final Assessment
-
-Zippto Night Owl Intelligence demonstrates a complete analytical workflow combining data cleaning, financial analysis, customer intelligence, statistical experimentation, demand forecasting, and business visualisation.
-
-The major analytical corrections and source-code audits have been completed, and the current automated test suite passes.
-
-### Overall Audit Status
-
-| Area | Status |
-|---|---|
-| Data cleaning | Reviewed |
-| Business metrics | Reviewed |
-| Financial calculations | Reviewed |
-| Experiment analysis | Reviewed |
-| Customer intelligence | Reviewed |
-| Demand forecasting | Reviewed |
-| Dashboard | Reviewed |
-| Documentation | Updated |
-| Automated tests | 12 passed |
-| Independent customer-spend reconciliation | Pending |
-| Full pipeline verification | Pending |
-
-**Conclusion:** The project is in a strong submission-ready state, subject to the remaining validation and verification tasks.
-
----
-
-*Zippto Night Owl Intelligence — Turning nighttime delivery data into business decisions.*
+**Prepared by:**
+Fathima Afra M J
+**Project:** Zippto Night Owl Intelligence
